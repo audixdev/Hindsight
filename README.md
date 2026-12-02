@@ -1,0 +1,129 @@
+<p align="center">
+  <img src="assets/brand/readme-banner.png" alt="Hindsight: save the play you just made" width="100%">
+</p>
+
+<p align="center">
+  <b>Instant replay clipping for Linux.</b><br>
+  Hindsight keeps the last few seconds of your screen in memory. Press <kbd>F8</kbd> and the play you just made is saved as a clip.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/status-early%20development-FFB020?style=flat-square&labelColor=121318" alt="Status: early development">
+  <img src="https://img.shields.io/badge/platform-Linux-FFB020?style=flat-square&labelColor=121318" alt="Platform: Linux">
+  <img src="https://img.shields.io/badge/desktop-KDE%20Plasma-FFB020?style=flat-square&labelColor=121318" alt="Desktop: KDE Plasma">
+  <img src="https://img.shields.io/badge/NixOS-flake-FFB020?style=flat-square&logo=nixos&logoColor=white&labelColor=121318" alt="NixOS flake">
+  <img src="https://img.shields.io/badge/Debian-.deb-FFB020?style=flat-square&logo=debian&logoColor=white&labelColor=121318" alt="Debian package">
+  <img src="https://img.shields.io/badge/Python-PySide6-FFB020?style=flat-square&logo=python&logoColor=white&labelColor=121318" alt="Python + PySide6">
+</p>
+
+---
+
+> [!WARNING]
+> Hindsight is in early development and isn't usable yet. This README describes what it's being built to do. Follow the [roadmap](#roadmap) to see where it stands.
+
+## What it is
+
+You only know a moment was worth saving after it happens. Tools like [Medal](https://medal.tv) and [AcroClip](https://github.com/NoomStuff/AcroClip) solve this on Windows. Hindsight brings the same idea to Linux, built natively for it.
+
+- **Replay buffer.** Hindsight records the last 30 seconds (configurable) in the background, with GPU encoding so it doesn't cost you frames.
+- **One key to save.** Press <kbd>F8</kbd> (rebindable) and the buffer is written to a clip. You get a toast and a tray icon change, and the game keeps its focus.
+- **Clip library.** Browse, play and rename your clips, sorted by game and date.
+- **Quick trim.** Cut a clip down to the good part and export a share-sized copy.
+- **Plays nice with Linux.** Works on Wayland through the desktop portal, ties into KDE Plasma's tray and global shortcuts, and has a `hindsight save` command you can bind to anything.
+
+## How it works
+
+| Part | Tool |
+| --- | --- |
+| Capture and replay buffer | [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/) |
+| Trimming and export | ffmpeg |
+| App and UI | Python + PySide6 (Qt Quick / QML) |
+| Clip library | SQLite |
+| Playback | Qt Multimedia (libmpv as fallback) |
+| Global hotkey | XDG GlobalShortcuts portal, plus the `hindsight save` CLI |
+
+## Supported systems
+
+- **Desktop:** KDE Plasma (Wayland and X11). Other desktops may work but aren't tested yet.
+- **Distros:** Debian-based distros (Debian, Ubuntu, Linux Mint, Pop!\_OS, …) and NixOS.
+- **GPU:** anything gpu-screen-recorder supports (NVIDIA, AMD, Intel).
+
+## Install
+
+> Not available yet. These are the planned install routes.
+
+### NixOS (flake)
+
+```nix
+# flake.nix
+inputs.hindsight.url = "github:OWNER/hindsight";
+
+# configuration.nix
+programs.gpu-screen-recorder.enable = true;
+environment.systemPackages = [ inputs.hindsight.packages.${pkgs.system}.default ];
+```
+
+### Debian / Ubuntu
+
+Download the `.deb` from [Releases](https://github.com/OWNER/hindsight/releases), then:
+
+```sh
+sudo apt install ./hindsight_*.deb
+```
+
+gpu-screen-recorder isn't in Debian's own repositories, so you'll need to install it separately. The release notes will link to instructions.
+
+## Usage
+
+1. Start Hindsight. It appears in your system tray, and the eye icon shows ⏪ while the buffer is running.
+2. Play.
+3. Press <kbd>F8</kbd> when something good happens. The clip lands in `~/Videos/Hindsight/`.
+
+From the terminal:
+
+```sh
+hindsight            # start the app (tray + replay buffer)
+hindsight save       # save the current buffer as a clip
+```
+
+To use a different key, change it in Settings or bind `hindsight save` in System Settings → Shortcuts.
+
+## Building from source
+
+```sh
+git clone https://github.com/OWNER/hindsight.git
+cd hindsight
+
+# NixOS
+nix develop
+
+# Debian / Ubuntu (Debian 13 ships PySide6 6.8)
+sudo apt install python3-pyside6.qtquick ffmpeg
+# plus gpu-screen-recorder, see above
+
+python -m hindsight
+```
+
+## Roadmap
+
+- [ ] **Milestone 1: core loop.** Start the replay buffer, press a key, get a clip file (no UI)
+- [ ] Global hotkey through the GlobalShortcuts portal + `hindsight save`
+- [ ] System tray with status icons
+- [ ] "Clip saved" toast
+- [ ] Clip library (QML)
+- [ ] Trim and export
+- [ ] Settings: buffer length, quality, audio sources, save folder, hotkey
+- [ ] NixOS flake and Debian package
+- [ ] Per-game folders and auto-detected game names
+
+## Contributing
+
+Issues and ideas are welcome, especially from people on distros or GPUs other than the ones above. Before starting a large change, open an issue so we can talk it through.
+
+## Brand
+
+The logo, icons and colours are in [`assets/brand/`](assets/brand/). Please don't change the logo's colours or use it to suggest an official endorsement.
+
+## License
+
+To be decided.
