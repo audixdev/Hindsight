@@ -131,3 +131,21 @@ def test_window_loads_without_qml_errors(controller, wait_until):
 
 def test_load_theme_has_brand_dir():
     assert load_theme()["brandDir"].startswith("file://")
+
+
+
+def test_every_icon_the_qml_uses_exists():
+    """Every icon named on an `iconName:` or `svg/ui/` line must be in the brand set."""
+    import re
+
+    from hindsight.libraryui import QML_DIR
+
+    names = set()
+    for qml in QML_DIR.glob("*.qml"):
+        for line in qml.read_text().splitlines():
+            if "iconName:" in line or "/svg/ui/" in line:
+                names |= {n for n in re.findall(r'"([a-z][a-z-]*)"', line) if n not in ("ghost", "primary", "danger")}
+                names |= set(re.findall(r"svg/ui/([a-z-]+)\.svg", line))
+    assert {"back", "pause", "play", "volume", "volume-muted", "folder", "delete"} <= names
+    missing = [n for n in sorted(names) if not (brand_dir() / "svg" / "ui" / f"{n}.svg").is_file()]
+    assert missing == []

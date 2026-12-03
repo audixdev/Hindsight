@@ -60,7 +60,8 @@ FocusScope {
             spacing: 8
 
             HButton {
-                text: "←  Library"
+                text: "Library"
+                iconName: "back"
                 onClicked: root.back()
             }
             Label {
@@ -129,21 +130,11 @@ FocusScope {
                     contentItem: Item {
                         ColorImage {
                             anchors.centerIn: parent
-                            anchors.horizontalCenterOffset: 1
-                            visible: !root.playing
-                            source: theme.brandDir + "/svg/ui/play.svg"
+                            anchors.horizontalCenterOffset: root.playing ? 0 : 1  // optical centre of the triangle
+                            source: theme.brandDir + "/svg/ui/" + (root.playing ? "pause" : "play") + ".svg"
                             sourceSize.width: 20
                             sourceSize.height: 20
                             color: theme.onAccent
-                        }
-                        Row {
-                            anchors.centerIn: parent
-                            visible: root.playing
-                            spacing: 4
-                            Repeater {
-                                model: 2
-                                Rectangle { width: 4; height: 14; radius: 1.5; color: theme.onAccent }
-                            }
                         }
                     }
                 }
@@ -171,10 +162,16 @@ FocusScope {
                     }
                 }
 
-                Label {
-                    text: audio.muted ? "Muted" : "Volume"
-                    color: theme.inkFaint
-                    font.pixelSize: 12
+                HButton {
+                    id: muteButton
+                    iconName: audio.muted || volume.value === 0 ? "volume-muted" : "volume"
+                    implicitWidth: 36
+                    leftPadding: 8
+                    rightPadding: 8
+                    onClicked: audio.muted = !audio.muted
+                    Accessible.name: audio.muted ? "Unmute" : "Mute"
+                    ToolTip.visible: hovered
+                    ToolTip.text: audio.muted ? "Unmute (M)" : "Mute (M)"
                 }
                 TimelineSlider {
                     id: volume

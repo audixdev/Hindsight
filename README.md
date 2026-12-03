@@ -129,7 +129,7 @@ On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-
 - [x] **Milestone 1: core loop.** Start the replay buffer, press a key, get a clip file (no UI)
 - [x] **Milestone 2: global hotkey.** F8 through the GlobalShortcuts portal, plus `hindsight save`
 - [x] **Milestone 3: tray and notifications.** System tray with status icons, and a "Clip saved" notification
-- [ ] Clip library (QML)
+- [x] **Milestone 4: clip library.** Browse, play, rename and delete clips (QML + SQLite)
 - [ ] Trim and export
 - [ ] Settings: buffer length, quality, audio sources, save folder, hotkey
 - [ ] NixOS flake and Debian package
