@@ -156,6 +156,8 @@ class HindsightApp(QObject):
             self.library_window.close()
         if self.library_controller is not None:
             self.library_controller.worker.stop()
+            self.library_controller.exporter.cancel()
+            self.library_controller.release_clipboard()
         if self.library is not None:
             self.library.close()
             self.library = None

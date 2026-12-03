@@ -114,7 +114,11 @@ PYTHONPATH=src python3 -m hindsight
 
 The tray icon shows the buffer's state: ⏪ in the eye while it's running, an amber badge for a moment after a save, and a red badge when the buffer has stopped. Its menu has Open library, Save clip, Open clips folder, Quit and, after an error, Retry. Left-click opens the library.
 
-The library shows every clip in `~/Videos/Hindsight/`, newest first, with a thumbnail, its length, size and resolution. Clips you add to or delete from the folder yourself show up the next time you open it. Click a clip to play it (<kbd>Space</kbd> plays and pauses, <kbd>←</kbd>/<kbd>→</kbd> skip 5 seconds, <kbd>M</kbd> mutes, <kbd>Esc</kbd> goes back). Rename changes the file's name too; Delete moves the clip to the trash. Right-click a clip for the same actions. Running `hindsight` again while it's already running opens the library. Every save shows a "Clip saved" notification; click it to open the clip, or use Show in folder. Failed saves, a stopped buffer and hotkey problems are notifications too.
+The library shows every clip in `~/Videos/Hindsight/`, newest first, with a thumbnail, its length, size and resolution. Clips you add to or delete from the folder yourself show up the next time you open it. Click a clip to play it (<kbd>Space</kbd> plays and pauses, <kbd>←</kbd>/<kbd>→</kbd> skip 5 seconds, <kbd>M</kbd> mutes, <kbd>Esc</kbd> goes back). Rename changes the file's name too; Delete moves the clip to the trash. Right-click a clip for the same actions. Running `hindsight` again while it's already running opens the library.
+
+**Trim** (<kbd>T</kbd>) shows two handles on the timeline: drag them, or press <kbd>I</kbd> and <kbd>O</kbd> to set the start and end at the playhead. The selection plays on a loop. *Save trimmed clip* saves it as a new clip next to the original, cut on the exact frame; the original isn't touched.
+
+**Share** makes a copy to send somewhere: *Discord* (under 10 MB, 720p, so it fits without Nitro), *720p* or *1080p*. If you're trimming, it shares just the selection. Copies go to `~/Videos/Hindsight/Shared/`. When it's done, drag the file from the dialog into Discord or a browser, use *Copy file* and paste it, or *Show in folder*. Trimming and sharing re-encode with ffmpeg (x264) on the CPU, which takes a few seconds for a 30-second clip. Every save shows a "Clip saved" notification; click it to open the clip, or use Show in folder. Failed saves, a stopped buffer and hotkey problems are notifications too.
 
 <kbd>F8</kbd> also saves a clip. Hindsight asks your desktop for the key through the global shortcuts portal; the first time, Plasma asks you to confirm it. The desktop then owns the binding: change it in System Settings → Keyboard → Shortcuts → Hindsight. When run from source, Plasma lists it as `io.github.audixdev.Hindsight`, because the `.desktop` file that gives it its name isn't installed yet. If F8 is already taken, or your desktop has no global shortcuts portal, Hindsight says so and `hindsight save` still works. Start with `--no-hotkey` to skip the shortcut entirely.
 
@@ -130,7 +134,7 @@ On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-
 - [x] **Milestone 2: global hotkey.** F8 through the GlobalShortcuts portal, plus `hindsight save`
 - [x] **Milestone 3: tray and notifications.** System tray with status icons, and a "Clip saved" notification
 - [x] **Milestone 4: clip library.** Browse, play, rename and delete clips (QML + SQLite)
-- [ ] Trim and export
+- [x] **Milestone 5: trim and share.** Frame-accurate trims, and shareable copies (Discord under 10 MB, 720p, 1080p)
 - [ ] Settings: buffer length, quality, audio sources, save folder, hotkey
 - [ ] NixOS flake and Debian package
 - [ ] Per-game folders and auto-detected game names

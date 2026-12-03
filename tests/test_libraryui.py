@@ -143,9 +143,35 @@ def test_every_icon_the_qml_uses_exists():
     names = set()
     for qml in QML_DIR.glob("*.qml"):
         for line in qml.read_text().splitlines():
-            if "iconName:" in line or "/svg/ui/" in line:
-                names |= {n for n in re.findall(r'"([a-z][a-z-]*)"', line) if n not in ("ghost", "primary", "danger")}
+            for expr in re.findall(r"iconName:\s*([^;\n]+)", line):
+                names |= set(re.findall(r'"([a-z][a-z-]*)"', expr))
+            if "/svg/ui/" in line:
+                names |= set(re.findall(r'"([a-z][a-z-]*)"', line.split("/svg/ui/", 1)[1]))
                 names |= set(re.findall(r"svg/ui/([a-z-]+)\.svg", line))
     assert {"back", "pause", "play", "volume", "volume-muted", "folder", "delete"} <= names
     missing = [n for n in sorted(names) if not (brand_dir() / "svg" / "ui" / f"{n}.svg").is_file()]
     assert missing == []
+
+
+def test_release_clipboard_only_clears_our_file(controller, tmp_path):
+    from PySide6.QtGui import QGuiApplication
+
+    clip = tmp_path / "a.mp4"
+    clip.write_bytes(b"x")
+    clipboard = QGuiApplication.clipboard()
+    assert controller.copyFile(str(clip)) == ""
+    assert clipboard.mimeData().urls()[0].toLocalFile() == str(clip)
+    clipboard.setText("copied later in another app")
+    controller.release_clipboard()
+    assert clipboard.text() == "copied later in another app"
+    assert controller.copyFile(str(clip)) == ""
+    controller.release_clipboard()
+    data = clipboard.mimeData()
+    assert data is None or not data.hasUrls()
+
+
+def test_qml_color():
+    from hindsight.libraryui import qml_color
+
+    assert qml_color("rgba(255,176,32,0.14)") == "#24FFB020"
+    assert qml_color("#FFB020") == "#FFB020"

@@ -6,9 +6,12 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import re
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import (
+    QMimeData,
     Property,
     QAbstractListModel,
     QByteArray,
@@ -19,9 +22,11 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QDesktopServices, QFontDatabase
+from PySide6.QtGui import QDesktopServices, QFontDatabase, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
+from hindsight import export
+from hindsight.export import ExportError, ExportJob, Exporter
 from hindsight.library import Clip, Library, LibraryError
 from hindsight.media import MediaInfo, MediaWorker
 from hindsight.resources import MissingAssets, brand_dir
@@ -74,6 +79,16 @@ def format_resolution(width: int | None, height: int | None) -> str:
     return f"{width}×{height}" if width and height else ""
 
 
+def qml_color(value: str) -> str:
+    """CSS `rgba(r,g,b,a)` -> Qt's `#AARRGGBB`; QML can't read rgba() strings."""
+    m = re.fullmatch(r"\s*rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)\s*", value)
+    if not m:
+        return value
+    r, g, b = (int(m.group(i)) for i in (1, 2, 3))
+    a = round(float(m.group(4)) * 255) if m.group(4) is not None else 255
+    return f"#{a:02X}{r:02X}{g:02X}{b:02X}"
+
+
 def theme_from_tokens(tokens: dict, theme: str = "dark") -> dict:
     """Brand colour tokens as a flat dict for QML: `surface-raised` -> `surfaceRaised`."""
 
@@ -84,7 +99,8 @@ def theme_from_tokens(tokens: dict, theme: str = "dark") -> dict:
     colors = {}
     for token in tokens["color"]["tokens"]:
         value = token["value"]
-        colors[camel(token["name"])] = value.get(theme, next(iter(value.values()))) if isinstance(value, dict) else value
+        value = value.get(theme, next(iter(value.values()))) if isinstance(value, dict) else value
+        colors[camel(token["name"])] = qml_color(value)
     return colors
 
 
@@ -178,6 +194,10 @@ class LibraryController(QObject):
 
     statusChanged = Signal()
     clipRemoved = Signal(int)
+    exportChanged = Signal()
+    # kind ("trim"/"share"), path, file URL, size text; for a trim also the new clip's id
+    exportFinished = Signal(str, str, str, str, int)
+    exportFailed = Signal(str)
 
     def __init__(self, library: Library, worker: MediaWorker, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -190,6 +210,14 @@ class LibraryController(QObject):
         self._buffer_seconds = 30
         worker.infoReady.connect(self._on_info)
         worker.thumbnailReady.connect(self._on_thumbnail)
+        self.exporter = Exporter(self)
+        self._clipboard_url: QUrl | None = None
+        self._export_progress = 0.0
+        self._export_kind = ""
+        self.exporter.progress.connect(self._on_export_progress)
+        self.exporter.busyChanged.connect(lambda _busy: self.exportChanged.emit())
+        self.exporter.finished.connect(self._on_export_finished)
+        self.exporter.failed.connect(self.exportFailed)
 
     # ---- status shown in the window ----
 
@@ -289,6 +317,106 @@ class LibraryController(QObject):
             return {}
         return {name: ClipModel.value(clip, name) for name in ClipModel.ROLES}
 
+    # ---- trimming and sharing ----
+
+    @Property(bool, notify=exportChanged)
+    def exporting(self) -> bool:
+        return self.exporter.busy
+
+    @Property(float, notify=exportChanged)
+    def exportProgress(self) -> float:  # noqa: N802
+        return self._export_progress
+
+    @Property(str, notify=exportChanged)
+    def exportKind(self) -> str:  # noqa: N802
+        return self._export_kind
+
+    @Slot(result="QVariantList")
+    def sharePresets(self) -> list:  # noqa: N802
+        return [{"id": p.id, "label": p.label, "detail": p.detail} for p in export.PRESETS]
+
+    @Slot(int, int, int, result=str)
+    def trim(self, clip_id: int, start_ms: int, end_ms: int) -> str:
+        return self._start_export("trim", clip_id, export.TRIM, start_ms, end_ms)
+
+    @Slot(int, str, int, int, result=str)
+    def share(self, clip_id: int, preset_id: str, start_ms: int, end_ms: int) -> str:
+        preset = export.PRESETS_BY_ID.get(preset_id)
+        if preset is None:
+            return "Unknown export preset."
+        return self._start_export("share", clip_id, preset, start_ms, end_ms)
+
+    @Slot()
+    def cancelExport(self) -> None:  # noqa: N802
+        self.exporter.cancel()
+
+    @Slot(str, result=str)
+    def copyFile(self, path: str) -> str:  # noqa: N802
+        """Put the file on the clipboard, for pasting into a file manager or chat."""
+        if not Path(path).is_file():
+            return "The file is gone."
+        url = QUrl.fromLocalFile(path)
+        data = QMimeData()
+        data.setUrls([url])
+        # GTK file managers read this one.
+        data.setData("x-special/gnome-copied-files", f"copy\n{url.toString()}".encode())
+        QGuiApplication.clipboard().setMimeData(data)
+        self._clipboard_url = url
+        return ""
+
+    def release_clipboard(self) -> None:
+        """Call before quitting. If our file is still on the clipboard, PySide
+        crashes while destroying the QApplication. Klipper keeps its own copy."""
+        if self._clipboard_url is None:
+            return
+        clipboard = QGuiApplication.clipboard()
+        current = clipboard.mimeData()
+        # Only clear it if it still holds our file, not something copied since.
+        if clipboard.ownsClipboard() or (current is not None and self._clipboard_url in current.urls()):
+            clipboard.clear()
+        self._clipboard_url = None
+
+    @Slot(str)
+    def showFile(self, path: str) -> None:  # noqa: N802
+        self.show_in_folder(Path(path))
+
+    def _start_export(self, kind: str, clip_id: int, preset: export.Preset, start_ms: int, end_ms: int) -> str:
+        clip = self.library.get(clip_id)
+        if clip is None:
+            return "That clip is no longer in the library."
+        if not clip.path.is_file():
+            return "The clip's file is gone. It may have been moved or deleted."
+        try:
+            selection = export.clamp_range(start_ms / 1000, end_ms / 1000, clip.duration)
+            if not selection.end:
+                return "Hindsight doesn't know this clip's length yet. Try again in a moment."
+            from hindsight.recorder import MiB, disk_space_problem
+
+            problem = disk_space_problem(self.library.clips_dir, max(64 * MiB, 2 * (clip.size or 0)))
+            if problem:
+                return problem
+            dst = export.output_path(preset, clip.title, self.library.clips_dir)
+            self._export_kind = kind
+            self._export_progress = 0.0
+            self.exporter.start(ExportJob(kind, clip.path, dst, selection, preset, clip_id))
+        except ExportError as e:
+            return str(e)
+        self.exportChanged.emit()
+        return ""
+
+    def _on_export_progress(self, fraction: float) -> None:
+        self._export_progress = fraction
+        self.exportChanged.emit()
+
+    def _on_export_finished(self, kind: str, path: str, size: int) -> None:
+        new_id = -1
+        if kind == "trim":
+            clip = self.library.add(Path(path))
+            self.model.set_clips(self.library.clips())
+            self.worker.add(clip.id, clip.path)
+            new_id = clip.id
+        self.exportFinished.emit(kind, path, QUrl.fromLocalFile(path).toString(), export.format_bytes(size), new_id)
+
     # Replaced by the app with a file-manager-aware version.
     def show_in_folder(self, path: Path) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
@@ -369,7 +497,10 @@ class LibraryWindow(QObject):
         if self._engine is not None:
             for root in self._engine.rootObjects():
                 root.setProperty("visible", False)
-            self._engine.deleteLater()
+            # Delete now, not with deleteLater(): Python may destroy the
+            # controller before a deferred delete runs, and every binding
+            # would then report "null".
+            shiboken6.delete(self._engine)
             self._engine = None
 
     def _on_warnings(self, warnings) -> None:

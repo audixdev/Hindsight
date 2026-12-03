@@ -2,6 +2,7 @@
 // The library window: a grid of clips, and the player.
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Controls.impl
 import QtQuick.Layouts
 
 ApplicationWindow {
@@ -56,9 +57,27 @@ ApplicationWindow {
 
     onClosing: player.stop()   // the window only hides; Hindsight keeps running in the tray
 
+    function askShare(id, startMs, endMs) {
+        shareDialog.clipId = id
+        shareDialog.startMs = startMs
+        shareDialog.endMs = endMs
+        shareDialog.open()
+    }
+    function showToast(title, body) {
+        toast.title = title
+        toast.body = body
+        toast.show()
+    }
+
     Connections {
         target: library
         function onClipRemoved(id) { if (id === win.currentClip) win.closePlayer() }
+        function onExportFinished(kind, path, url, size, newId) {
+            if (kind === "trim") {
+                win.openClip(newId)
+                win.showToast("Trimmed clip saved", "The original is still in your library.")
+            }
+        }
     }
 
     header: Rectangle {
@@ -174,12 +193,22 @@ ApplicationWindow {
             onBack: win.closePlayer()
             onRenameRequested: win.askRename(player.clip.clipId)
             onDeleteRequested: win.askDelete(player.clip.clipId)
+            onShareRequested: (startMs, endMs) => win.askShare(player.clip.clipId, startMs, endMs)
         }
     }
 
     Menu {
         id: clipMenu
         MenuItem { text: "Play"; onTriggered: win.openClip(win.actionClip.clipId) }
+        MenuItem {
+            text: "Share…"
+            enabled: !library.exporting && win.actionClip.durationSeconds > 0
+            onTriggered: win.askShare(win.actionClip.clipId, 0, win.actionClip.durationSeconds * 1000)
+        }
+        MenuItem {
+            text: "Trim…"
+            onTriggered: { win.openClip(win.actionClip.clipId); player.startTrim() }
+        }
         MenuItem { text: "Rename…"; onTriggered: win.askRename(win.actionClip.clipId) }
         MenuItem { text: "Show in folder"; onTriggered: library.showInFolder(win.actionClip.clipId) }
         MenuSeparator {}
@@ -313,5 +342,236 @@ ApplicationWindow {
             HButton { id: cancelDelete; text: "Cancel"; onClicked: deleteDialog.close() }
         }
         onOpened: cancelDelete.forceActiveFocus()
+    }
+
+    HDialog {
+        id: shareDialog
+        title: state === "done" ? "Your copy is ready" : "Share a copy"
+        closePolicy: state === "exporting" ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        property int clipId: -1
+        property real startMs: 0
+        property real endMs: 0
+        property string presetId: "discord"
+        property string state: "choose"   // choose, exporting, done, error
+        property string resultPath: ""
+        property string resultUrl: ""
+        property string resultSize: ""
+        property string error: ""
+        readonly property var presets: library.sharePresets()
+        readonly property bool whole: startMs <= 0 && Math.abs(endMs - (player.duration || endMs)) < 50
+
+        onAboutToShow: { state = "choose"; error = "" }
+        function start() {
+            const err = library.share(clipId, presetId, Math.round(startMs), Math.round(endMs))
+            if (err) { error = err; state = "error" } else state = "exporting"
+        }
+
+        Connections {
+            target: library
+            function onExportFinished(kind, path, url, size, newId) {
+                if (kind !== "share") return
+                shareDialog.resultPath = path
+                shareDialog.resultUrl = url
+                shareDialog.resultSize = size
+                shareDialog.state = "done"
+            }
+            function onExportFailed(message) {
+                if (shareDialog.state !== "exporting") return
+                shareDialog.error = message
+                shareDialog.state = "error"
+            }
+        }
+
+        contentItem: Column {
+            spacing: 12
+
+            Label {
+                width: parent.width
+                visible: shareDialog.state === "choose"
+                text: (shareDialog.whole ? "Whole clip" : "Your trim selection") + "  ·  "
+                      + ((shareDialog.endMs - shareDialog.startMs) / 1000).toFixed(1) + " s"
+                color: theme.inkMuted
+                font.family: "JetBrains Mono"
+                font.pixelSize: 12
+            }
+
+            Repeater {
+                model: shareDialog.state === "choose" ? shareDialog.presets : []
+                delegate: Rectangle {
+                    id: option
+                    required property var modelData
+                    readonly property bool selected: shareDialog.presetId === modelData.id
+                    width: parent.width
+                    implicitHeight: optionText.implicitHeight + 20
+                    radius: 8
+                    color: selected ? theme.accentSoft : optionHover.hovered ? theme.surface : "transparent"
+                    border.width: selected ? 2 : 1
+                    border.color: selected ? theme.accent : theme.line
+                    Column {
+                        id: optionText
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 14
+                        width: parent.width - 28
+                        spacing: 2
+                        Label { text: option.modelData.label; color: theme.ink; font.weight: Font.Medium }
+                        Label {
+                            width: parent.width
+                            text: option.modelData.detail
+                            wrapMode: Text.WordWrap
+                            color: theme.inkMuted
+                            font.pixelSize: 12
+                        }
+                    }
+                    HoverHandler { id: optionHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: shareDialog.presetId = option.modelData.id }
+                }
+            }
+
+            // Exporting
+            Column {
+                width: parent.width
+                visible: shareDialog.state === "exporting"
+                spacing: 8
+                ProgressBar {
+                    id: shareProgress
+                    width: parent.width
+                    value: library.exportProgress
+                    background: Rectangle { implicitHeight: 6; radius: 3; color: theme.surfaceSunken }
+                    contentItem: Item {
+                        Rectangle {
+                            width: shareProgress.visualPosition * parent.width
+                            height: parent.height
+                            radius: 3
+                            color: theme.accent
+                        }
+                    }
+                }
+                Label {
+                    text: "Exporting  " + Math.round(library.exportProgress * 100) + "%"
+                    color: theme.inkMuted
+                    font.family: "JetBrains Mono"
+                    font.pixelSize: 12
+                }
+            }
+
+            // Done: a file you can drag out
+            Rectangle {
+                id: fileChip
+                width: parent.width
+                visible: shareDialog.state === "done"
+                implicitHeight: 56
+                radius: 8
+                color: theme.surfaceSunken
+                border.width: 1
+                border.color: chipHover.hovered ? theme.accent : theme.lineStrong
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 14
+                    spacing: 12
+                    ColorImage {
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: theme.brandDir + "/svg/ui/share.svg"
+                        sourceSize.width: 20
+                        sourceSize.height: 20
+                        color: theme.accent
+                    }
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        Label {
+                            width: fileChip.width - 70
+                            text: shareDialog.resultPath.split("/").pop()
+                            elide: Text.ElideMiddle
+                            color: theme.ink
+                            font.weight: Font.Medium
+                        }
+                        Label {
+                            text: shareDialog.resultSize + "  ·  drag me"
+                            color: theme.inkMuted
+                            font.family: "JetBrains Mono"
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+
+                HoverHandler { id: chipHover; cursorShape: Qt.OpenHandCursor }
+                DragHandler { id: chipDrag; target: null }
+                Drag.active: chipDrag.active
+                Drag.dragType: Drag.Automatic
+                Drag.supportedActions: Qt.CopyAction
+                Drag.mimeData: { "text/uri-list": shareDialog.resultUrl }
+            }
+            Label {
+                width: parent.width
+                visible: shareDialog.state === "done"
+                text: "Drag it into Discord or a browser, or copy it and paste it there. Copies are kept in Shared in your clips folder."
+                wrapMode: Text.WordWrap
+                color: theme.inkFaint
+                font.pixelSize: 12
+            }
+
+            Label {
+                width: parent.width
+                visible: shareDialog.state === "error"
+                text: shareDialog.error
+                wrapMode: Text.WordWrap
+                color: theme.ink
+            }
+        }
+
+        footer: Row {
+            layoutDirection: Qt.RightToLeft
+            spacing: 8
+            padding: 24
+            topPadding: 0
+
+            // choose
+            HButton { visible: shareDialog.state === "choose"; text: "Export"; kind: "primary"; onClicked: shareDialog.start() }
+            HButton { visible: shareDialog.state === "choose"; text: "Cancel"; onClicked: shareDialog.close() }
+            // exporting
+            HButton { visible: shareDialog.state === "exporting"; text: "Cancel"; onClicked: library.cancelExport() }
+            // done
+            HButton { visible: shareDialog.state === "done"; text: "Done"; kind: "primary"; onClicked: shareDialog.close() }
+            HButton {
+                id: copyButton
+                visible: shareDialog.state === "done"
+                property bool copied: false
+                text: copied ? "Copied" : "Copy file"
+                onClicked: copied = library.copyFile(shareDialog.resultPath) === ""
+                Connections { target: shareDialog; function onAboutToShow() { copyButton.copied = false } }
+            }
+            HButton { visible: shareDialog.state === "done"; iconName: "folder"; text: "Show in folder"; onClicked: library.showFile(shareDialog.resultPath) }
+            // error
+            HButton { visible: shareDialog.state === "error"; text: "Close"; onClicked: shareDialog.close() }
+        }
+    }
+
+    // A short confirmation at the bottom of the window.
+    Rectangle {
+        id: toast
+        property string title: ""
+        property string body: ""
+        function show() { opacity = 1; yOffset = 0; hideTimer.restart() }
+        property real yOffset: 8
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height - height - 88 + yOffset   // above the player controls
+        width: toastText.implicitWidth + 32
+        height: toastText.implicitHeight + 24
+        radius: 12
+        color: theme.surfaceRaised
+        border.width: 1
+        border.color: Qt.rgba(1, 0.69, 0.125, 0.5)
+        opacity: 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on yOffset { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Column {
+            id: toastText
+            anchors.centerIn: parent
+            spacing: 2
+            Label { text: toast.title; color: theme.ink; font.weight: Font.DemiBold }
+            Label { text: toast.body; color: theme.inkMuted; font.pixelSize: 12 }
+        }
+        Timer { id: hideTimer; interval: 2500; onTriggered: { toast.opacity = 0; toast.yOffset = 8 } }
     }
 }
