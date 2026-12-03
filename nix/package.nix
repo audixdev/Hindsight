@@ -1,0 +1,49 @@
+{
+  lib,
+  python3Packages,
+  qt6,
+  ffmpeg,
+  gpu-screen-recorder,
+}:
+
+python3Packages.buildPythonApplication {
+  pname = "hindsight";
+  version = "0.1.0";
+  pyproject = true;
+
+  src = lib.cleanSource ../.;
+
+  build-system = [ python3Packages.setuptools ];
+
+  dependencies = [ python3Packages.pyside6 ];
+
+  nativeBuildInputs = [ qt6.wrapQtAppsHook ];
+  buildInputs = [ qt6.qtbase ] ++ lib.optional (qt6 ? qtwayland) qt6.qtwayland;
+
+  # Wrap the Python entry point once, with both the Qt and the Python wrapper args.
+  # gpu-screen-recorder and ffmpeg go on the end of PATH so a system-wide
+  # gpu-screen-recorder (from the NixOS module) wins.
+  dontWrapQtApps = true;
+  preFixup = ''
+    makeWrapperArgs+=(
+      "''${qtWrapperArgs[@]}"
+      --suffix PATH : ${
+        lib.makeBinPath [
+          ffmpeg
+          gpu-screen-recorder
+        ]
+      }
+    )
+  '';
+
+  nativeCheckInputs = [ python3Packages.pytestCheckHook ];
+  pythonImportsCheck = [ "hindsight" ];
+
+  meta = {
+    description = "Instant replay clipping for Linux";
+    homepage = "https://github.com/audixdev/Hindsight";
+    license = lib.licenses.gpl3Plus;
+    mainProgram = "hindsight";
+    platforms = lib.platforms.linux;
+  };
+}

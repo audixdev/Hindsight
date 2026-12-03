@@ -23,7 +23,7 @@
 
 ## What it is
 
-You only know a moment was worth saving after it happens. Tools like [Medal](https://medal.tv) and [AcroClip](https://github.com/NoomStuff/AcroClip) solve this on Windows. Hindsight brings the same idea to Linux, built natively for it.
+You only know a moment was worth saving after it happens. Tools like [Medal](https://medal.tv) solve this on Windows. Hindsight brings the same idea to Linux, built natively for it.
 
 - **Replay buffer.** Hindsight records the last 30 seconds (configurable) in the background, with GPU encoding so it doesn't cost you frames.
 - **One key to save.** Press <kbd>F8</kbd> (rebindable) and the buffer is written to a clip. You get a toast and a tray icon change, and the game keeps its focus.
@@ -56,7 +56,7 @@ You only know a moment was worth saving after it happens. Tools like [Medal](htt
 
 ```nix
 # flake.nix
-inputs.hindsight.url = "github:OWNER/hindsight";
+inputs.hindsight.url = "github:audixdev/Hindsight";
 
 # configuration.nix
 programs.gpu-screen-recorder.enable = true;
@@ -65,7 +65,7 @@ environment.systemPackages = [ inputs.hindsight.packages.${pkgs.system}.default 
 
 ### Debian / Ubuntu
 
-Download the `.deb` from [Releases](https://github.com/OWNER/hindsight/releases), then:
+Download the `.deb` from [Releases](https://github.com/audixdev/Hindsight/releases), then:
 
 ```sh
 sudo apt install ./hindsight_*.deb
@@ -91,18 +91,26 @@ To use a different key, change it in Settings or bind `hindsight save` in System
 ## Building from source
 
 ```sh
-git clone https://github.com/OWNER/hindsight.git
-cd hindsight
+git clone https://github.com/audixdev/Hindsight.git
+cd Hindsight
 
-# NixOS
+# NixOS: dev shell with PySide6, pytest, ffmpeg and gpu-screen-recorder
 nix develop
+pytest
+python -m hindsight
 
 # Debian / Ubuntu (Debian 13 ships PySide6 6.8)
-sudo apt install python3-pyside6.qtquick ffmpeg
+sudo apt install python3-pyside6.qtquick python3-pytest ffmpeg
 # plus gpu-screen-recorder, see above
-
-python -m hindsight
+PYTHONPATH=src python3 -m pytest
+PYTHONPATH=src python3 -m hindsight
 ```
+
+Right now `hindsight` only prints its version and that the app isn't built yet.
+
+On NixOS, recording a whole monitor also needs `programs.gpu-screen-recorder.enable = true;` in your system config.
+
+On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-run`. gpu-screen-recorder records on the GPU that drives the screen, and forcing the other GPU breaks capture.
 
 ## Roadmap
 
@@ -126,4 +134,4 @@ The logo, icons and colours are in [`assets/brand/`](assets/brand/). Please don'
 
 ## License
 
-To be decided.
+Hindsight is free software, licensed under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later).

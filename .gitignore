@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# Nix
+result
+result-*
+.direnv/
+
+# Debian packaging output
+*.deb
+*.buildinfo
+*.changes
+
+# Test clips and local scratch
+*.mp4
+*.mkv
+!assets/**
+
+# Claude Code local settings
+.claude/settings.local.json
+./claude/
+CLAUDE.md
