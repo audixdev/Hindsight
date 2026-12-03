@@ -35,6 +35,16 @@ def config_dir() -> Path:
     return config_home() / "hindsight"
 
 
+def data_dir() -> Path:
+    """Where the clip library database lives."""
+    return Path(os.environ.get("XDG_DATA_HOME") or _home() / ".local" / "share") / "hindsight"
+
+
+def cache_dir() -> Path:
+    """Thumbnails and other files that can be rebuilt."""
+    return Path(os.environ.get("XDG_CACHE_HOME") or _home() / ".cache") / "hindsight"
+
+
 def runtime_dir() -> Path:
     """Per-user runtime directory for small files like the save hook."""
     base = os.environ.get("XDG_RUNTIME_DIR")

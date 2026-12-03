@@ -24,7 +24,16 @@
       });
 
       devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell {
+        default = let
+          # The Qt modules this shell's PySide6 was built against.
+          qtModules = with pkgs.qt6; [
+            qtbase
+            qtdeclarative
+            qtmultimedia
+            qtsvg
+            qtwayland
+          ];
+        in pkgs.mkShell {
           packages = [
             (pkgs.python3.withPackages (ps: [
               ps.pyside6
@@ -40,10 +49,15 @@
           ];
           shellHook = ''
             export PYTHONPATH="$PWD/src''${PYTHONPATH:+:$PYTHONPATH}"
-            # A Plasma session on NixOS points these at the system's Qt plugins.
-            # Built against a different Qt than this shell's PySide6, they make
-            # QApplication abort ("found but could not be loaded").
-            unset QT_PLUGIN_PATH QML2_IMPORT_PATH
+            # A Plasma session on NixOS points Qt at the system's plugins and QML
+            # modules. They're built against a different Qt than this shell's
+            # PySide6 and fail to load (QApplication aborts, QML imports fail), so
+            # point Qt at this shell's own modules instead.
+            unset NIXPKGS_QT6_QML_IMPORT_PATH NIXPKGS_QT6_PLUGIN_PATH
+            export QT_PLUGIN_PATH="${pkgs.lib.makeSearchPath "lib/qt-6/plugins" qtModules}"
+            export QML2_IMPORT_PATH="${pkgs.lib.makeSearchPath "lib/qt-6/qml" qtModules}"
+            # Qt Multimedia loads PipeWire at runtime for audio devices.
+            export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [ pkgs.pipewire ]}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           '';
         };
       });

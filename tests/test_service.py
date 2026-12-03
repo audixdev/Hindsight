@@ -55,9 +55,10 @@ def test_end_to_end(app_env, tmp_path):
         assert "xdg-desktop-portal" in app.log[-1]
         time.sleep(0.3)
 
+        # A second start opens the running instance's library instead.
         second = run_hindsight(env=app_env)
-        assert second.returncode == 1
-        assert "already running" in second.stderr
+        assert second.returncode == 0, second.stderr
+        assert "already running, so its library was opened" in second.stderr
 
         result = run_hindsight("save", env=app_env)
         assert result.returncode == 0, result.stderr

@@ -5,8 +5,9 @@ Bus name and interface: io.github.audixdev.Hindsight
 Object path:            /io/github/audixdev/Hindsight
 
 Methods:
-  Save() -> s     Empty string if the save started, otherwise an error message.
-  Status() -> s   JSON: {"state", "error", "save": {"serial", "ok", "path", "message"}}
+  Save() -> s        Empty string if the save started, otherwise an error message.
+  Status() -> s      JSON: {"state", "error", "save": {"serial", "ok", "path", "message"}}
+  ShowLibrary() -> s Opens the library window. Empty string, or an error message.
 
 Owning the bus name also keeps a second instance from starting.
 """
@@ -38,14 +39,21 @@ class SaveResult:
 class Controller:
     """What the D-Bus object exposes, separated from D-Bus so it can be tested."""
 
-    def __init__(self, recorder) -> None:
+    def __init__(self, recorder, show_library=None) -> None:
         self.recorder = recorder
+        self.show_library_callback = show_library
         self.last_save = SaveResult()
         recorder.clipSaved.connect(self._on_saved)
         recorder.saveFailed.connect(self._on_failed)
 
     def save(self) -> str:
         return self.recorder.save() or ""
+
+    def show_library(self) -> str:
+        if self.show_library_callback is None:
+            return "The library isn't available."
+        self.show_library_callback()
+        return ""
 
     def status(self) -> dict:
         return {
@@ -74,6 +82,10 @@ class DBusService(QObject):
     @Slot(result=str)
     def Status(self) -> str:  # noqa: N802
         return json.dumps(self._controller.status())
+
+    @Slot(result=str)
+    def ShowLibrary(self) -> str:  # noqa: N802
+        return self._controller.show_library()
 
 
 class AlreadyRunning(Exception):
@@ -120,6 +132,17 @@ class Client:
             raise ClientError(f"Hindsight didn't answer: {reply.errorMessage() or 'no reply'}")
         args = reply.arguments()
         return str(args[0]) if args else ""
+
+    def show_library(self) -> str:
+        if self.show_library_callback is None:
+            return "The library isn't available."
+        self.show_library_callback()
+        return ""
+
+    def show_library(self) -> None:
+        error = self._call("ShowLibrary")
+        if error:
+            raise ClientError(error)
 
     def status(self) -> dict:
         try:

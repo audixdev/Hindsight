@@ -5,8 +5,20 @@
   dbus,
   ffmpeg,
   gpu-screen-recorder,
+  pipewire,
 }:
 
+let
+  # Qt modules Hindsight loads at runtime: the tray (svg), QML (declarative),
+  # playback (multimedia) and Wayland shell integration.
+  qtModules = [
+    qt6.qtbase
+    qt6.qtdeclarative
+    qt6.qtmultimedia
+    qt6.qtsvg
+  ]
+  ++ lib.optional (qt6 ? qtwayland) qt6.qtwayland;
+in
 python3Packages.buildPythonApplication {
   pname = "hindsight";
   version = "0.1.0";
@@ -22,11 +34,12 @@ python3Packages.buildPythonApplication {
   ];
 
   nativeBuildInputs = [ qt6.wrapQtAppsHook ];
-  buildInputs = [ qt6.qtbase ] ++ lib.optional (qt6 ? qtwayland) qt6.qtwayland;
+  buildInputs = qtModules;
 
   # Wrap the Python entry point once, with both the Qt and the Python wrapper args.
   # gpu-screen-recorder and ffmpeg go on the end of PATH so a system-wide
-  # gpu-screen-recorder (from the NixOS module) wins.
+  # gpu-screen-recorder (from the NixOS module) wins. Qt Multimedia loads
+  # PipeWire at runtime for audio.
   dontWrapQtApps = true;
   preFixup = ''
     makeWrapperArgs+=(
@@ -37,21 +50,28 @@ python3Packages.buildPythonApplication {
           gpu-screen-recorder
         ]
       }
+      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ pipewire ]}
     )
   '';
 
-  # dbus provides dbus-daemon for the end-to-end test's private session bus.
-  # Tray icons and the notification icon are read at runtime from
+  # Tray icons, fonts and the notification icon are read at runtime from
   # share/hindsight/brand (see hindsight/resources.py).
   postInstall = ''
     mkdir -p $out/share/hindsight/brand
     cp -r assets/brand/{svg,png,fonts,tokens.json} $out/share/hindsight/brand/
   '';
 
+  # dbus-daemon for the private test buses, ffmpeg for the thumbnail tests.
   nativeCheckInputs = [
     python3Packages.pytestCheckHook
     dbus
+    ffmpeg
   ];
+  preCheck = ''
+    export HOME=$TMPDIR
+    export QT_PLUGIN_PATH=${lib.makeSearchPath "lib/qt-6/plugins" qtModules}
+    export QML2_IMPORT_PATH=${lib.makeSearchPath "lib/qt-6/qml" qtModules}
+  '';
   pythonImportsCheck = [ "hindsight" ];
 
   meta = {

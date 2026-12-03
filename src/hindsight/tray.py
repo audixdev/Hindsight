@@ -71,6 +71,7 @@ def render_icon(svg: str, color: str) -> QIcon:
 
 class Tray(QObject):
     saveRequested = Signal()
+    libraryRequested = Signal()
     retryRequested = Signal()
     openFolderRequested = Signal()
     quitRequested = Signal()
@@ -84,6 +85,7 @@ class Tray(QObject):
         self._status = self._menu.addAction("")
         self._status.setEnabled(False)
         self._menu.addSeparator()
+        self._add("Open library", self.libraryRequested)
         self._save = self._add("Save clip", self.saveRequested)
         self._retry = self._add("Retry", self.retryRequested)
         self._add("Open clips folder", self.openFolderRequested)
@@ -130,9 +132,9 @@ class Tray(QObject):
         return action
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        # Left click. The clip library (milestone 4) will open here.
+        # Left click opens the library.
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
-            self.openFolderRequested.emit()
+            self.libraryRequested.emit()
 
     def _watch_kdeglobals(self) -> None:
         path = str(kdeglobals_path())

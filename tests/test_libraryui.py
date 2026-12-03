@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import datetime as dt
+import json
+
+import pytest
+
+from hindsight.library import Library
+from hindsight.libraryui import (
+    ClipModel,
+    LibraryController,
+    LibraryWindow,
+    format_duration,
+    format_resolution,
+    format_size,
+    format_when,
+    load_theme,
+    theme_from_tokens,
+)
+from hindsight.media import MediaInfo, MediaWorker
+from hindsight.resources import brand_dir
+
+
+def test_format_duration():
+    assert format_duration(None) == ""
+    assert format_duration(29.6) == "0:30"
+    assert format_duration(61) == "1:01"
+    assert format_duration(3725) == "1:02:05"
+
+
+def test_format_size():
+    assert format_size(None) == ""
+    assert format_size(512) == "512 B"
+    assert format_size(3_275_345) == "3.3 MB"
+    assert format_size(2_500_000_000) == "2.5 GB"
+
+
+def test_format_when():
+    now = dt.datetime(2026, 12, 3, 20, 0)
+    ts = lambda *a: dt.datetime(*a).timestamp()  # noqa: E731
+    assert format_when(ts(2026, 12, 3, 19, 24), now) == "Today, 19:24"
+    assert format_when(ts(2026, 12, 2, 8, 5), now) == "Yesterday, 08:05"
+    assert format_when(ts(2026, 11, 30, 21, 0), now).endswith(", 21:00")  # weekday name
+    assert "2025" in format_when(ts(2025, 6, 1, 12, 0), now)
+
+
+def test_format_resolution():
+    assert format_resolution(1920, 1080) == "1920×1080"
+    assert format_resolution(None, None) == ""
+
+
+def test_theme_uses_dark_brand_tokens():
+    tokens = json.loads((brand_dir() / "tokens.json").read_text())
+    theme = theme_from_tokens(tokens)
+    assert theme["bg"] == "#0B0C0F"
+    assert theme["accent"] == "#FFB020"
+    assert theme["onAccent"] == "#0B0C0F"
+    assert theme["surfaceRaised"] == "#1A1C23"
+    assert theme["amber500"] == "#FFB020"  # single-value token
+
+
+@pytest.fixture
+def controller(qapp, tmp_path):
+    clips = tmp_path / "clips"
+    clips.mkdir()
+    library = Library(tmp_path / "db", clips, trash=lambda p: (p.unlink(), True)[1])
+    c = LibraryController(library, MediaWorker(tmp_path / "thumbs"))
+    yield c
+    c.worker.stop()
+    library.close()
+
+
+def roles(model, row):
+    index = model.index(row)
+    names = {bytes(v).decode(): k for k, v in model.roleNames().items()}
+    return {name: model.data(index, role) for name, role in names.items()}
+
+
+def test_model_and_controller(controller, tmp_path):
+    clips = controller.library.clips_dir
+    (clips / "Replay_1.mp4").write_bytes(b"\0" * 2000)
+    controller.refresh()
+    model = controller.model
+    assert model.rowCount() == 1 and model.count == 1
+    row = roles(model, 0)
+    assert row["title"] == "Replay_1"
+    assert row["size"] == "2.0 KB"
+    assert row["fileUrl"].startswith("file://") and row["fileUrl"].endswith("Replay_1.mp4")
+    assert row["thumbnail"] == "" and row["duration"] == ""
+
+    clip_id = row["clipId"]
+    controller._on_info(clip_id, MediaInfo(30.0, 1920, 1080))
+    assert roles(model, 0)["duration"] == "0:30"
+    assert roles(model, 0)["resolution"] == "1920×1080"
+
+    assert controller.rename(clip_id, "Ace") == ""
+    assert roles(model, 0)["title"] == "Ace"
+    assert controller.rename(clip_id, "a/b") == "The name can't contain “/”."
+    assert controller.clip(clip_id)["title"] == "Ace"
+
+    removed = []
+    controller.clipRemoved.connect(removed.append)
+    assert controller.remove(clip_id) == ""
+    assert removed == [clip_id] and model.rowCount() == 0
+
+
+def test_saved_clip_appears(controller):
+    path = controller.library.clips_dir / "Replay_2.mp4"
+    path.write_bytes(b"x")
+    controller.add_saved_clip(path)
+    assert roles(controller.model, 0)["title"] == "Replay_2"
+
+
+def test_status(controller):
+    controller.set_status("Buffer running · 30 s", True, "F8", 30)
+    assert (controller.status, controller.live, controller.hotkey, controller.bufferSeconds) == (
+        "Buffer running · 30 s", True, "F8", 30
+    )
+
+
+def test_window_loads_without_qml_errors(controller, wait_until):
+    (controller.library.clips_dir / "Replay_1.mp4").write_bytes(b"x")
+    window = LibraryWindow(controller)
+    window.show()
+    wait_until(lambda: False, timeout=0.3)
+    assert window.window is not None
+    assert window.errors == []
+    window.window.setProperty("currentClip", -1)
+    window.close()
+    wait_until(lambda: False, timeout=0.1)
+
+
+def test_load_theme_has_brand_dir():
+    assert load_theme()["brandDir"].startswith("file://")

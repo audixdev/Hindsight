@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The background instance: replay buffer, tray, notifications, hotkey and D-Bus service."""
+"""The background instance: replay buffer, tray, library, notifications, hotkey, D-Bus service."""
 
 from __future__ import annotations
 
@@ -14,12 +14,23 @@ from PySide6.QtWidgets import QApplication
 
 from hindsight import APP_ID, APP_NAME, __version__, notify
 from hindsight.bus import AsyncBus, BusError
+from hindsight.library import Library, LibraryError
+from hindsight.libraryui import LibraryController, LibraryWindow
+from hindsight.media import MediaWorker
 from hindsight.portal import GlobalShortcuts, Shortcut
-from hindsight.recorder import Recorder
+from hindsight.recorder import Recorder, State
 from hindsight.resources import MissingAssets, app_icon_png
 from hindsight.scope import ensure_own_scope
-from hindsight.service import AlreadyRunning, BusUnavailable, Controller, DBusService, publish
-from hindsight.settings import Settings
+from hindsight.service import (
+    AlreadyRunning,
+    BusUnavailable,
+    Client,
+    ClientError,
+    Controller,
+    DBusService,
+    publish,
+)
+from hindsight.settings import Settings, cache_dir, data_dir
 from hindsight.tray import Tray, tray_view
 
 log = logging.getLogger(__name__)
@@ -79,6 +90,20 @@ class HindsightApp(QObject):
         self.notifier = notify.Notifier(app_icon=icon, parent=self)
         self.desktop_bus = AsyncBus(parent=self)  # file manager calls
 
+        # Clip library
+        self.library: Library | None = None
+        self.library_window: LibraryWindow | None = None
+        self.library_controller: LibraryController | None = None
+        try:
+            self.library = Library(data_dir() / "library.db", settings.save_dir)
+        except (LibraryError, OSError) as e:
+            log.error("The clip library is off: %s", e)
+        if self.library is not None:
+            worker = MediaWorker(cache_dir() / "thumbnails", parent=self)
+            self.library_controller = LibraryController(self.library, worker, parent=self)
+            self.library_controller.show_in_folder = lambda path: show_in_file_manager(self.desktop_bus, path)
+            self.library_window = LibraryWindow(self.library_controller, parent=self)
+
         self.tray: Tray | None = Tray(parent=self) if Tray.available() else None
         self._flash_timer = QTimer(self, singleShot=True, interval=SAVED_FLASH_MS)
         self._flash_timer.timeout.connect(self._end_flash)
@@ -91,6 +116,7 @@ class HindsightApp(QObject):
 
         if self.tray is not None:
             self.tray.saveRequested.connect(self.save)
+            self.tray.libraryRequested.connect(self.show_library)
             self.tray.retryRequested.connect(self.retry)
             self.tray.openFolderRequested.connect(self.open_folder)
             self.tray.quitRequested.connect(lambda: self.quit(0))
@@ -126,6 +152,13 @@ class HindsightApp(QObject):
     def stop(self) -> None:
         if self.hotkey is not None:
             self.hotkey.close()
+        if self.library_window is not None:
+            self.library_window.close()
+        if self.library_controller is not None:
+            self.library_controller.worker.stop()
+        if self.library is not None:
+            self.library.close()
+            self.library = None
         self.recorder.stop()
         if self.tray is not None:
             self.tray.hide()
@@ -149,25 +182,38 @@ class HindsightApp(QObject):
         log.info("Retrying the replay buffer.")
         self.recorder.start()
 
+    def show_library(self) -> None:
+        if self.library_window is None:
+            self.notifier.show(notify.Notification("The clip library is off", "See Hindsight's log for why."))
+            return
+        self.library_window.show()
+
     def open_folder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.settings.save_dir)))
 
     def refresh(self) -> None:
-        if self.tray is None:
-            return
-        self.tray.update(
-            tray_view(
-                self.recorder.state,
-                flashing=self.flashing,
-                buffer_seconds=self.settings.buffer_seconds,
-                hotkey=self.hotkey_text,
-                error=self.recorder.error,
-            )
+        view = tray_view(
+            self.recorder.state,
+            flashing=self.flashing,
+            buffer_seconds=self.settings.buffer_seconds,
+            hotkey=self.hotkey_text,
+            error=self.recorder.error,
         )
+        if self.tray is not None:
+            self.tray.update(view)
+        if self.library_controller is not None:
+            self.library_controller.set_status(
+                view.status,
+                self.recorder.state in (State.RUNNING, State.SAVING),
+                self.hotkey_text,
+                self.settings.buffer_seconds,
+            )
 
     # ---- events ----
 
     def _on_clip_saved(self, path: str) -> None:
+        if self.library_controller is not None:
+            self.library_controller.add_saved_clip(Path(path))
         self.flashing = True
         self._flash_timer.start()
         self.refresh()
@@ -230,10 +276,21 @@ def run(settings: Settings | None = None) -> int:
     app.setQuitOnLastWindowClosed(False)  # lives in the tray
 
     hindsight = HindsightApp(app, settings)
-    service = DBusService(Controller(hindsight.recorder))
+    service = DBusService(Controller(hindsight.recorder, show_library=hindsight.show_library))
     try:
         publish(service)
-    except (AlreadyRunning, BusUnavailable) as e:
+    except AlreadyRunning:
+        hindsight.stop()
+        # Started again (from a launcher, say): show the running instance's library.
+        try:
+            Client().show_library()
+        except ClientError as e:
+            log.error("Hindsight is already running, but didn't answer: %s", e)
+            return 1
+        log.info("Hindsight is already running, so its library was opened.")
+        return 0
+    except BusUnavailable as e:
+        hindsight.stop()
         log.error("%s", e)
         return 1
 

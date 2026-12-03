@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import os
+import sqlite3
+
+import pytest
+
+from hindsight.library import SCHEMA, Library, LibraryError, clean_title
+
+
+@pytest.fixture
+def clips_dir(tmp_path):
+    d = tmp_path / "clips"
+    d.mkdir()
+    return d
+
+
+@pytest.fixture
+def trashed():
+    return []
+
+
+@pytest.fixture
+def lib(tmp_path, clips_dir, trashed):
+    def trash(path):
+        trashed.append(path.name)
+        path.unlink()
+        return True
+
+    library = Library(tmp_path / "data" / "library.db", clips_dir, trash=trash)
+    yield library
+    library.close()
+
+
+def make_clip(folder, name, mtime=None):
+    path = folder / name
+    path.write_bytes(b"\0" * 100)
+    if mtime is not None:
+        os.utime(path, (mtime, mtime))
+    return path
+
+
+def test_add_and_list_newest_first(lib, clips_dir):
+    old = lib.add(make_clip(clips_dir, "Replay_old.mp4", 1000))
+    new = lib.add(make_clip(clips_dir, "Replay_new.mp4", 2000))
+    assert [c.title for c in lib.clips()] == ["Replay_new", "Replay_old"]
+    assert new.size == 100 and new.created_at == 2000
+    assert lib.add(clips_dir / "Replay_old.mp4") == old  # no duplicates
+
+
+def test_sync_finds_new_files_and_forgets_deleted_ones(lib, clips_dir):
+    gone = lib.add(make_clip(clips_dir, "gone.mp4"))
+    (clips_dir / "gone.mp4").unlink()
+    make_clip(clips_dir, "a.mp4")
+    make_clip(clips_dir, "b.mkv")
+    make_clip(clips_dir, "notes.txt")
+    make_clip(clips_dir, ".hidden.mp4")
+    added, removed = lib.sync()
+    assert sorted(c.title for c in added) == ["a", "b"]
+    assert removed == [gone]
+    assert lib.sync() == ([], [])
+
+
+def test_sync_without_folder(tmp_path):
+    library = Library(tmp_path / "db", tmp_path / "missing")
+    assert library.sync() == ([], [])
+
+
+def test_info_and_thumbnail(lib, clips_dir, tmp_path):
+    clip = lib.add(make_clip(clips_dir, "a.mp4"))
+    lib.set_info(clip.id, duration=30.2, width=1920, height=1080)
+    thumb = tmp_path / "1.jpg"
+    thumb.write_bytes(b"jpg")
+    lib.set_thumbnail(clip.id, thumb)
+    got = lib.get(clip.id)
+    assert (got.duration, got.width, got.height, got.thumbnail) == (30.2, 1920, 1080, thumb)
+
+
+def test_rename_renames_the_file(lib, clips_dir):
+    clip = lib.add(make_clip(clips_dir, "Replay_1.mp4"))
+    renamed = lib.rename(clip.id, "  Clutch   ace ")
+    assert renamed.title == "Clutch ace"
+    assert renamed.path == clips_dir / "Clutch ace.mp4"
+    assert renamed.path.is_file() and not (clips_dir / "Replay_1.mp4").exists()
+    assert lib.rename(clip.id, "Clutch ace") == renamed  # same name: nothing to do
+
+
+def test_rename_refuses_existing_name(lib, clips_dir):
+    a = lib.add(make_clip(clips_dir, "a.mp4"))
+    make_clip(clips_dir, "b.mp4")
+    with pytest.raises(LibraryError, match="already exists"):
+        lib.rename(a.id, "b")
+
+
+def test_rename_missing_file(lib, clips_dir):
+    a = lib.add(make_clip(clips_dir, "a.mp4"))
+    (clips_dir / "a.mp4").unlink()
+    with pytest.raises(LibraryError, match="file is gone"):
+        lib.rename(a.id, "c")
+
+
+@pytest.mark.parametrize("bad, reason", [("", "empty"), ("   ", "empty"), ("a/b", "/"), (".x", "dot"), ("x" * 201, "at most")])
+def test_clean_title_rejects(bad, reason):
+    with pytest.raises(LibraryError, match=reason):
+        clean_title(bad)
+
+
+def test_remove_trashes_file_and_thumbnail(lib, clips_dir, trashed, tmp_path):
+    clip = lib.add(make_clip(clips_dir, "a.mp4"))
+    thumb = tmp_path / "t.jpg"
+    thumb.write_bytes(b"x")
+    lib.set_thumbnail(clip.id, thumb)
+    lib.remove(clip.id)
+    assert trashed == ["a.mp4"]
+    assert not thumb.exists()
+    assert lib.clips() == []
+
+
+def test_remove_when_trash_fails(tmp_path, clips_dir):
+    library = Library(tmp_path / "db", clips_dir, trash=lambda _p: False)
+    clip = library.add(make_clip(clips_dir, "a.mp4"))
+    with pytest.raises(LibraryError, match="trash"):
+        library.remove(clip.id)
+    assert library.get(clip.id) is not None
+
+
+def test_database_survives_reopen(tmp_path, clips_dir):
+    db = tmp_path / "db"
+    first = Library(db, clips_dir)
+    first.add(make_clip(clips_dir, "a.mp4"))
+    first.close()
+    second = Library(db, clips_dir)
+    assert [c.title for c in second.clips()] == ["a"]
+    assert second._db.execute("PRAGMA user_version").fetchone()[0] == len(SCHEMA)
+
+
+def test_newer_database_is_refused(tmp_path, clips_dir):
+    db = tmp_path / "db"
+    conn = sqlite3.connect(db)
+    conn.execute(f"PRAGMA user_version = {len(SCHEMA) + 1}")
+    conn.close()
+    with pytest.raises(LibraryError, match="newer Hindsight"):
+        Library(db, clips_dir)
