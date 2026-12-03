@@ -100,7 +100,7 @@ pytest
 python -m hindsight
 
 # Debian / Ubuntu (Debian 13 ships PySide6 6.8)
-sudo apt install python3-pyside6.qtquick python3-pyside6.qtdbus python3-jeepney python3-pytest ffmpeg
+sudo apt install python3-pyside6.qtquick python3-pyside6.qtwidgets python3-pyside6.qtsvg python3-pyside6.qtdbus python3-jeepney python3-pytest ffmpeg
 # plus gpu-screen-recorder, see above
 PYTHONPATH=src python3 -m pytest
 PYTHONPATH=src python3 -m hindsight
@@ -108,7 +108,9 @@ PYTHONPATH=src python3 -m hindsight
 
 ### What works so far
 
-There's no tray or window yet. `hindsight` runs in the terminal: it starts the replay buffer (30 seconds, desktop audio, no microphone) and logs what it's doing. In another terminal, `hindsight save` saves the buffer to `~/Videos/Hindsight/` and prints the clip's path. Stop it with <kbd>Ctrl</kbd>+<kbd>C</kbd>. Add `-v` to see gpu-screen-recorder's own output.
+There's no window yet. `hindsight` starts the replay buffer (30 seconds, desktop audio, no microphone), puts the eye icon in your system tray and logs what it's doing to the terminal. In another terminal, `hindsight save` saves the buffer to `~/Videos/Hindsight/` and prints the clip's path. Add `-v` to see gpu-screen-recorder's own output.
+
+The tray icon shows the buffer's state: ⏪ in the eye while it's running, an amber badge for a moment after a save, and a red badge when the buffer has stopped. Its menu has Save clip, Open clips folder, Quit and, after an error, Retry. Left-click opens the clips folder for now. Every save shows a "Clip saved" notification; click it to open the clip, or use Show in folder. Failed saves, a stopped buffer and hotkey problems are notifications too.
 
 <kbd>F8</kbd> also saves a clip. Hindsight asks your desktop for the key through the global shortcuts portal; the first time, Plasma asks you to confirm it. The desktop then owns the binding: change it in System Settings → Keyboard → Shortcuts → Hindsight. When run from source, Plasma lists it as `io.github.audixdev.Hindsight`, because the `.desktop` file that gives it its name isn't installed yet. If F8 is already taken, or your desktop has no global shortcuts portal, Hindsight says so and `hindsight save` still works. Start with `--no-hotkey` to skip the shortcut entirely.
 
@@ -122,8 +124,7 @@ On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-
 
 - [x] **Milestone 1: core loop.** Start the replay buffer, press a key, get a clip file (no UI)
 - [x] **Milestone 2: global hotkey.** F8 through the GlobalShortcuts portal, plus `hindsight save`
-- [ ] System tray with status icons
-- [ ] "Clip saved" toast
+- [x] **Milestone 3: tray and notifications.** System tray with status icons, and a "Clip saved" notification
 - [ ] Clip library (QML)
 - [ ] Trim and export
 - [ ] Settings: buffer length, quality, audio sources, save folder, hotkey

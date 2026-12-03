@@ -7,7 +7,7 @@ desktop's shortcut settings. Hindsight is told when the shortcut fires.
 
 Written against GlobalShortcuts version 1 (Plasma 6.6). QtDBus can't send the
 portal's `a(sa{sv})` shortcut list from Python, so this uses jeepney on its own
-session-bus connection, driven by Qt's event loop through a QSocketNotifier.
+session-bus connection (hindsight.bus), driven by Qt's event loop.
 Portal sessions belong to the connection that made them, so every call here
 goes over that one connection.
 
@@ -19,12 +19,12 @@ from __future__ import annotations
 
 import itertools
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass
 
-from jeepney import DBusAddress, HeaderFields, MatchRule, MessageType, message_bus, new_method_call
-from jeepney.io.blocking import DBusConnection, open_dbus_connection
-from PySide6.QtCore import QObject, QSocketNotifier, Signal
+from jeepney import HeaderFields, MatchRule
+from PySide6.QtCore import QObject, Signal
+
+from hindsight.bus import AsyncBus, BusError
 
 log = logging.getLogger(__name__)
 
@@ -112,18 +112,17 @@ class GlobalShortcuts(QObject):
         shortcuts: list[Shortcut],
         *,
         bus: str = "SESSION",
-        connect: Callable[..., DBusConnection] = open_dbus_connection,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._app_id = app_id
         self._shortcuts = list(shortcuts)
-        self._bus = bus
-        self._connect = connect
-        self._conn: DBusConnection | None = None
-        self._notifier: QSocketNotifier | None = None
-        self._pending: dict[int, tuple[Callable, Callable | None]] = {}
-        self._requests: dict[str, Callable[[int, dict], None]] = {}
+        self._address = bus
+        # Portal sessions belong to the connection that made them: one per client.
+        self._bus = AsyncBus(parent=self)
+        self._bus.on_signal(self._on_signal)
+        self._bus.lost.connect(self._fail)
+        self._requests: dict[str, object] = {}
         self._tokens = itertools.count(1)
         self._session = ""
         self._triggers: dict[str, str] = {}
@@ -141,30 +140,25 @@ class GlobalShortcuts(QObject):
 
     def start(self) -> None:
         try:
-            self._conn = self._connect(bus=self._bus)
-        except Exception as e:  # noqa: BLE001 (jeepney raises several kinds)
-            self._fail(f"Can't reach the D-Bus session bus: {e}")
+            self._bus.open(self._address)
+        except BusError as e:
+            self._fail(str(e))
             return
-        self._notifier = QSocketNotifier(
-            self._conn.sock.fileno(), QSocketNotifier.Type.Read, self
-        )
-        self._notifier.activated.connect(self._drain)
-
-        sender = sender_path_part(self._conn.unique_name)
-        for rule in (
+        sender = sender_path_part(self._bus.unique_name)
+        self._bus.add_match(
             MatchRule(
                 type="signal",
                 interface=REQUEST_IFACE,
                 member="Response",
                 path_namespace=f"{PORTAL_PATH}/request/{sender}",
-            ),
-            MatchRule(type="signal", interface=SHORTCUTS_IFACE, path=PORTAL_PATH),
-        ):
-            self._send(message_bus.AddMatch(rule), lambda _body: None)
-
+            )
+        )
+        self._bus.add_match(MatchRule(type="signal", interface=SHORTCUTS_IFACE, path=PORTAL_PATH))
         # Must be the first portal call on this connection. Older portals
         # don't have the registry; that's fine.
-        self._call(
+        self._bus.call(
+            PORTAL_NAME,
+            PORTAL_PATH,
             REGISTRY_IFACE,
             "Register",
             "sa{sv}",
@@ -174,22 +168,9 @@ class GlobalShortcuts(QObject):
         )
 
     def close(self) -> None:
-        if self._conn is None:
-            return
-        if self._session:
-            try:
-                self._conn.send(
-                    new_method_call(
-                        DBusAddress(self._session, PORTAL_NAME, SESSION_IFACE), "Close"
-                    )
-                )
-            except OSError:
-                pass
-        if self._notifier is not None:
-            self._notifier.setEnabled(False)
-            self._notifier = None
-        self._conn.close()
-        self._conn = None
+        if self._session and self._bus.connected:
+            self._bus.call(PORTAL_NAME, self._session, SESSION_IFACE, "Close")
+        self._bus.close()
         self._session = ""
 
     # ---- portal conversation ----
@@ -243,39 +224,10 @@ class GlobalShortcuts(QObject):
         self._triggers = triggers_from(_variant(results, "shortcuts", []))
         self.bound.emit(dict(self._triggers))
 
-    # ---- incoming messages ----
+    # ---- signals ----
 
-    def _drain(self) -> None:
-        conn = self._conn
-        while conn is not None and conn is self._conn:
-            try:
-                msg = conn.receive(timeout=0)
-            except TimeoutError:
-                return
-            except Exception as e:  # noqa: BLE001 (connection lost, parse errors)
-                self.close()
-                self._fail(f"Lost the connection to the desktop portal: {e}")
-                return
-            self._dispatch(msg)
-
-    def _dispatch(self, msg) -> None:
-        kind = msg.header.message_type
+    def _on_signal(self, msg) -> None:
         fields = msg.header.fields
-        if kind in (MessageType.method_return, MessageType.error):
-            on_reply, on_error = self._pending.pop(fields.get(HeaderFields.reply_serial), (None, None))
-            if kind == MessageType.method_return:
-                if on_reply:
-                    on_reply(msg.body)
-                return
-            name = fields.get(HeaderFields.error_name, "")
-            text = msg.body[0] if msg.body and isinstance(msg.body[0], str) else ""
-            if on_error:
-                on_error(name, text)
-            elif on_reply is not None:
-                self._fail(self._error_message(name, text))
-            return
-        if kind != MessageType.signal:
-            return
         interface = fields.get(HeaderFields.interface)
         member = fields.get(HeaderFields.member)
         if interface == REQUEST_IFACE and member == "Response":
@@ -292,25 +244,10 @@ class GlobalShortcuts(QObject):
 
     # ---- helpers ----
 
-    def _send(self, msg, on_reply: Callable, on_error: Callable | None = None) -> None:
-        if self._conn is None:
-            return
-        serial = next(self._conn.outgoing_serial)
-        self._pending[serial] = (on_reply, on_error)
-        try:
-            self._conn.send(msg, serial=serial)
-        except OSError as e:
-            self._pending.pop(serial, None)
-            self._fail(f"Lost the connection to the desktop portal: {e}")
-
-    def _call(self, interface, method, signature, body, on_reply, on_error=None) -> None:
-        address = DBusAddress(PORTAL_PATH, PORTAL_NAME, interface)
-        self._send(new_method_call(address, method, signature, body), on_reply, on_error)
-
     def _request(self, method: str, signature: str, make_body, on_response) -> None:
         """Call a portal method that answers with a Request.Response signal."""
         token = f"hindsight{next(self._tokens)}"
-        expected = request_path(self._conn.unique_name, token)
+        expected = request_path(self._bus.unique_name, token)
         self._requests[expected] = on_response
 
         def on_reply(body) -> None:
@@ -323,7 +260,16 @@ class GlobalShortcuts(QObject):
             self._requests.pop(expected, None)
             self._fail(self._error_message(name, text))
 
-        self._call(SHORTCUTS_IFACE, method, signature, make_body(token), on_reply, on_error)
+        self._bus.call(
+            PORTAL_NAME,
+            PORTAL_PATH,
+            SHORTCUTS_IFACE,
+            method,
+            signature,
+            make_body(token),
+            on_reply=on_reply,
+            on_error=on_error,
+        )
 
     @staticmethod
     def _error_message(name: str, text: str) -> str:

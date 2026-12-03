@@ -41,6 +41,13 @@ python3Packages.buildPythonApplication {
   '';
 
   # dbus provides dbus-daemon for the end-to-end test's private session bus.
+  # Tray icons and the notification icon are read at runtime from
+  # share/hindsight/brand (see hindsight/resources.py).
+  postInstall = ''
+    mkdir -p $out/share/hindsight/brand
+    cp -r assets/brand/{svg,png,fonts,tokens.json} $out/share/hindsight/brand/
+  '';
+
   nativeCheckInputs = [
     python3Packages.pytestCheckHook
     dbus

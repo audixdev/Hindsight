@@ -40,6 +40,10 @@
           ];
           shellHook = ''
             export PYTHONPATH="$PWD/src''${PYTHONPATH:+:$PYTHONPATH}"
+            # A Plasma session on NixOS points these at the system's Qt plugins.
+            # Built against a different Qt than this shell's PySide6, they make
+            # QApplication abort ("found but could not be loaded").
+            unset QT_PLUGIN_PATH QML2_IMPORT_PATH
           '';
         };
       });

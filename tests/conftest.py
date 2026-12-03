@@ -19,9 +19,21 @@ FAKE_GSR = TESTS / "fake_gsr.py"
 
 @pytest.fixture(scope="session")
 def qapp():
-    from PySide6.QtCore import QCoreApplication
+    # QApplication (offscreen) so tray icons and pixmaps can be rendered.
+    from PySide6.QtWidgets import QApplication
 
-    return QCoreApplication.instance() or QCoreApplication([])
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def notifications(private_bus):
+    from fake_notifications import FakeNotifications
+
+    fake = FakeNotifications(private_bus)
+    fake.start()
+    assert fake.ready.wait(5)
+    yield fake
+    fake.stop()
 
 
 @pytest.fixture

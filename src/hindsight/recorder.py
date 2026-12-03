@@ -85,6 +85,48 @@ def newest_clip_since(directory: Path, since: float, suffix: str) -> Path | None
     return max(candidates, key=lambda p: p.stat().st_mtime, default=None)
 
 
+def stale_recorders(hook: Path, proc_root: Path = Path("/proc"), own_pid: int | None = None) -> list[int]:
+    """PIDs of gpu-screen-recorder processes started with our save hook.
+
+    Only an earlier Hindsight that died without stopping its recorder (killed,
+    crashed) leaves these behind; the D-Bus name keeps two Hindsights from
+    running at once.
+    """
+    own_pid = os.getpid() if own_pid is None else own_pid
+    found = []
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return found
+    for entry in entries:
+        if not entry.name.isdigit() or int(entry.name) == own_pid:
+            continue
+        try:
+            args = (entry / "cmdline").read_bytes().decode(errors="replace").split("\0")
+        except OSError:
+            continue
+        if "-sc" in args[:-1] and args[args.index("-sc") + 1] == str(hook):
+            found.append(int(entry.name))
+    return found
+
+
+def stop_stale_recorders(hook: Path, timeout: float = 3.0) -> None:
+    for pid in stale_recorders(hook):
+        log.warning("Stopping a gpu-screen-recorder left over from an earlier Hindsight (pid %d).", pid)
+        try:
+            os.kill(pid, signal.SIGINT)
+        except OSError:
+            continue
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and Path(f"/proc/{pid}").exists():
+            time.sleep(0.05)
+        if Path(f"/proc/{pid}").exists():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+
 def recorder_info(binary: str) -> str:
     """`gpu-screen-recorder --info`: GPU, codecs and capture options."""
     try:
@@ -141,6 +183,7 @@ class Recorder(QObject):
         self._stderr_buf = b""
         self._stderr_tail: deque[str] = deque(maxlen=20)
         self._save_started = 0.0
+        self._running_since = 0.0
 
         self._save_timer = QTimer(self, singleShot=True, interval=save_timeout_ms)
         self._save_timer.timeout.connect(self._on_save_timeout)
@@ -163,14 +206,28 @@ class Recorder(QObject):
     def command(self) -> list[str]:
         return list(self._command)
 
+    def buffered_seconds(self) -> int | None:
+        """How much the buffer holds now: the buffer length, or less right after starting."""
+        if not self._running_since or self._state not in (State.RUNNING, State.SAVING):
+            return None
+        filled = int(time.monotonic() - self._running_since)
+        return max(1, min(self.settings.buffer_seconds, filled))
+
     def start(self) -> bool:
-        """Prepare and launch the recorder. Returns False (and emits fatalError) on failure."""
+        """Prepare and launch the recorder. Returns False (and emits fatalError) on failure.
+
+        Also used for Retry after an error.
+        """
+        if self._process is not None and self._process.state() != QProcess.ProcessState.NotRunning:
+            return True
         self._stopping = False
+        self._error = ""
+        self._policy.reset()
         binary = self._binary or gsr.find_binary()
         if not binary:
             return self._fail(
                 "Can't start the buffer: gpu-screen-recorder isn't installed. "
-                "Install it, then start Hindsight again."
+                "Install it, then press Retry."
             )
         problems = self.settings.validate()
         if problems:
@@ -193,6 +250,7 @@ class Recorder(QObject):
             self._portal_token.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             return self._fail(f"Can't write Hindsight's runtime files: {e.strerror or e}")
+        stop_stale_recorders(hook)
 
         self._binary_path = binary
         self._hook = hook
@@ -274,6 +332,7 @@ class Recorder(QObject):
         proc.start()
 
     def _on_started(self) -> None:
+        self._running_since = time.monotonic()
         self._set_state(State.RUNNING)
         self._stable_timer.start()
         log.info("Replay buffer running (%d s).", self.settings.buffer_seconds)

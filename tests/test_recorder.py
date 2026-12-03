@@ -188,3 +188,39 @@ def test_stop(make_recorder, wait_until):
     assert wait_until(lambda: r.state == State.RUNNING)
     r.stop()
     assert r.state == State.STOPPED
+
+
+def test_stale_recorders(tmp_path):
+    hook = Path("/run/user/1000/hindsight/on-save.sh")
+    proc = tmp_path / "proc"
+    for pid, args in {
+        "100": ["gpu-screen-recorder", "-w", "screen", "-sc", str(hook), "-o", "/clips"],
+        "101": ["gpu-screen-recorder", "-w", "screen", "-sc", "/other/hook.sh"],
+        "102": ["bash"],
+        "103": ["python", "-m", "hindsight", "-sc", str(hook)],  # ourselves
+        "self": ["ignored"],
+    }.items():
+        (proc / pid).mkdir(parents=True)
+        (proc / pid / "cmdline").write_bytes(("\0".join(args) + "\0").encode())
+    assert rec.stale_recorders(hook, proc, own_pid=103) == [100]
+
+
+def test_buffered_seconds(make_recorder, wait_until):
+    r = make_recorder()
+    assert r.buffered_seconds() is None
+    r.start()
+    assert wait_until(lambda: r.state == State.RUNNING)
+    assert r.buffered_seconds() == 1  # just started
+    r._running_since -= 100
+    assert r.buffered_seconds() == 30  # capped at the buffer length
+
+
+def test_retry_after_error(make_recorder, wait_until, monkeypatch):
+    r = make_recorder(mode="crash", policy=RestartPolicy(max_crashes=1))
+    fatal = collect(r.fatalError)
+    r.start()
+    assert wait_until(lambda: fatal)
+    monkeypatch.setenv("FAKE_GSR_MODE", "ok")
+    assert r.start()
+    assert r.error == ""
+    assert wait_until(lambda: r.state == State.RUNNING)
