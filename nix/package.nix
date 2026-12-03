@@ -2,6 +2,7 @@
   lib,
   python3Packages,
   qt6,
+  dbus,
   ffmpeg,
   gpu-screen-recorder,
 }:
@@ -36,7 +37,11 @@ python3Packages.buildPythonApplication {
     )
   '';
 
-  nativeCheckInputs = [ python3Packages.pytestCheckHook ];
+  # dbus provides dbus-daemon for the end-to-end test's private session bus.
+  nativeCheckInputs = [
+    python3Packages.pytestCheckHook
+    dbus
+  ];
   pythonImportsCheck = [ "hindsight" ];
 
   meta = {

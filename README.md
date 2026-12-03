@@ -100,13 +100,17 @@ pytest
 python -m hindsight
 
 # Debian / Ubuntu (Debian 13 ships PySide6 6.8)
-sudo apt install python3-pyside6.qtquick python3-pytest ffmpeg
+sudo apt install python3-pyside6.qtquick python3-pyside6.qtdbus python3-pytest ffmpeg
 # plus gpu-screen-recorder, see above
 PYTHONPATH=src python3 -m pytest
 PYTHONPATH=src python3 -m hindsight
 ```
 
-Right now `hindsight` only prints its version and that the app isn't built yet.
+### What works so far
+
+There's no tray or window yet. `hindsight` runs in the terminal: it starts the replay buffer (30 seconds, desktop audio, no microphone) and logs what it's doing. In another terminal, `hindsight save` saves the buffer to `~/Videos/Hindsight/` and prints the clip's path. Stop it with <kbd>Ctrl</kbd>+<kbd>C</kbd>. Add `-v` to see gpu-screen-recorder's own output.
+
+Without monitor capture (see below), Hindsight records through the desktop portal: the first time, KDE asks which screen to share, and Hindsight remembers the choice.
 
 On NixOS, recording a whole monitor also needs `programs.gpu-screen-recorder.enable = true;` in your system config.
 
@@ -114,7 +118,7 @@ On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-
 
 ## Roadmap
 
-- [ ] **Milestone 1: core loop.** Start the replay buffer, press a key, get a clip file (no UI)
+- [x] **Milestone 1: core loop.** Start the replay buffer, press a key, get a clip file (no UI)
 - [ ] Global hotkey through the GlobalShortcuts portal + `hindsight save`
 - [ ] System tray with status icons
 - [ ] "Clip saved" toast

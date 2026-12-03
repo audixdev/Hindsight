@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The running instance's D-Bus interface and the client `hindsight save` uses.
+
+Bus name and interface: io.github.audixdev.Hindsight
+Object path:            /io/github/audixdev/Hindsight
+
+Methods:
+  Save() -> s     Empty string if the save started, otherwise an error message.
+  Status() -> s   JSON: {"state", "error", "save": {"serial", "ok", "path", "message"}}
+
+Owning the bus name also keeps a second instance from starting.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import asdict, dataclass
+
+from PySide6.QtCore import ClassInfo, QObject, Slot
+from PySide6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
+
+BUS_NAME = "io.github.audixdev.Hindsight"
+OBJECT_PATH = "/io/github/audixdev/Hindsight"
+INTERFACE = BUS_NAME
+
+
+@dataclass
+class SaveResult:
+    serial: int = 0
+    ok: bool = False
+    path: str = ""
+    message: str = ""
+
+
+class Controller:
+    """What the D-Bus object exposes, separated from D-Bus so it can be tested."""
+
+    def __init__(self, recorder) -> None:
+        self.recorder = recorder
+        self.last_save = SaveResult()
+        recorder.clipSaved.connect(self._on_saved)
+        recorder.saveFailed.connect(self._on_failed)
+
+    def save(self) -> str:
+        return self.recorder.save() or ""
+
+    def status(self) -> dict:
+        return {
+            "state": self.recorder.state.value,
+            "error": self.recorder.error,
+            "save": asdict(self.last_save),
+        }
+
+    def _on_saved(self, path: str) -> None:
+        self.last_save = SaveResult(self.last_save.serial + 1, True, path, "")
+
+    def _on_failed(self, message: str) -> None:
+        self.last_save = SaveResult(self.last_save.serial + 1, False, "", message)
+
+
+@ClassInfo({"D-Bus Interface": INTERFACE})
+class DBusService(QObject):
+    def __init__(self, controller: Controller, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._controller = controller
+
+    @Slot(result=str)
+    def Save(self) -> str:  # noqa: N802 (D-Bus method name)
+        return self._controller.save()
+
+    @Slot(result=str)
+    def Status(self) -> str:  # noqa: N802
+        return json.dumps(self._controller.status())
+
+
+class AlreadyRunning(Exception):
+    pass
+
+
+class BusUnavailable(Exception):
+    pass
+
+
+def publish(service: DBusService, bus: QDBusConnection | None = None) -> QDBusConnection:
+    bus = bus or QDBusConnection.sessionBus()
+    if not bus.isConnected():
+        raise BusUnavailable(
+            "Can't reach the D-Bus session bus, which Hindsight needs. "
+            "Start Hindsight from your desktop session."
+        )
+    if not bus.registerService(BUS_NAME):
+        raise AlreadyRunning("Hindsight is already running.")
+    if not bus.registerObject(OBJECT_PATH, service, QDBusConnection.RegisterOption.ExportAllSlots):
+        bus.unregisterService(BUS_NAME)
+        raise BusUnavailable("Couldn't publish Hindsight on D-Bus.")
+    return bus
+
+
+class ClientError(Exception):
+    pass
+
+
+class Client:
+    """Talks to the running instance. Needs a QCoreApplication."""
+
+    def __init__(self, bus: QDBusConnection | None = None) -> None:
+        self._bus = bus or QDBusConnection.sessionBus()
+        if not self._bus.isConnected():
+            raise ClientError("Can't reach the D-Bus session bus.")
+        self._iface = QDBusInterface(BUS_NAME, OBJECT_PATH, INTERFACE, self._bus)
+        if not self._iface.isValid():
+            raise ClientError("Hindsight isn't running. Start it with `hindsight`.")
+
+    def _call(self, method: str) -> str:
+        reply = self._iface.call(method)
+        if reply.type() != QDBusMessage.MessageType.ReplyMessage:
+            raise ClientError(f"Hindsight didn't answer: {reply.errorMessage() or 'no reply'}")
+        args = reply.arguments()
+        return str(args[0]) if args else ""
+
+    def status(self) -> dict:
+        try:
+            return json.loads(self._call("Status"))
+        except json.JSONDecodeError as e:
+            raise ClientError(f"Hindsight sent an unreadable status: {e}") from e
+
+    def save(self, timeout: float = 25.0, poll: float = 0.1) -> str:
+        """Save a clip and wait for the result. Returns the clip path or raises ClientError."""
+        before = self.status()["save"]["serial"]
+        error = self._call("Save")
+        if error:
+            raise ClientError(error)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            result = self.status()["save"]
+            if result["serial"] != before:
+                if result["ok"]:
+                    return result["path"]
+                raise ClientError(result["message"] or "Saving the clip failed.")
+            time.sleep(poll)
+        raise ClientError("Hindsight is still saving. Check the clips folder in a moment.")

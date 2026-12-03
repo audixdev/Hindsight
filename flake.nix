@@ -32,6 +32,7 @@
               ps.setuptools
             ]))
             pkgs.ffmpeg
+            pkgs.dbus # dbus-daemon for the end-to-end test
             # Monitor (KMS) capture also needs `programs.gpu-screen-recorder.enable = true;`
             # in the NixOS config, which installs the setcap'd gsr-kms-server.
             pkgs.gpu-screen-recorder

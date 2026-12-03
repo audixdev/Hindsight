@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 
 from hindsight import APP_NAME, __version__
@@ -20,15 +21,42 @@ def build_parser() -> argparse.ArgumentParser:
         description=f"{APP_NAME}: instant replay clipping for Linux.",
     )
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
+    parser.add_argument(
+        "-v", "--verbose", action="store_true", help="show gpu-screen-recorder's output"
+    )
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     sub.add_parser("save", help="save the running instance's replay buffer as a clip")
     return parser
 
 
+def _setup_logging(verbose: bool) -> None:
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="hindsight: %(message)s",
+        stream=sys.stderr,
+    )
+
+
+def _save() -> int:
+    from PySide6.QtCore import QCoreApplication
+
+    from hindsight.service import Client, ClientError
+
+    _app = QCoreApplication.instance() or QCoreApplication(sys.argv[:1])  # noqa: F841
+    try:
+        path = Client().save()
+    except ClientError as e:
+        print(f"hindsight: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"Clip saved: {path}")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    _setup_logging(args.verbose)
     if args.command == "save":
-        print("hindsight save: not built yet (milestone 1).", file=sys.stderr)
-        return EXIT_ERROR
-    print(f"{APP_NAME} {__version__}: the app isn't built yet (milestone 1).", file=sys.stderr)
-    return EXIT_ERROR
+        return _save()
+    from hindsight.app import run
+
+    return run()

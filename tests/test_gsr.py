@@ -1,0 +1,173 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from hindsight import gsr
+from hindsight.settings import Settings
+
+# Real output from gpu-screen-recorder 5.13.8 on the dev laptop (Wayland, no KMS access).
+NO_KMS = """gsr error: for_each_active_monitor_output_drm failed, failed to open "", error: No such file or directory
+/dev/video0|640x360@30hz|yuyv
+/dev/video0|640x480@30hz|yuyv
+portal
+"""
+# Same machine as `--info` reported it with KMS access.
+WITH_KMS = """eDP-1|1920x1080
+region
+/dev/video0|640x360@30hz|yuyv
+portal
+"""
+
+
+# Real `--info` from the dev laptop (5.13.8). Note `--list-capture-options`
+# without a card path listed no monitors on the same machine.
+INFO = """section=system_info
+display_server|wayland
+supports_app_audio|yes
+is_steam_deck|no
+gsr_version|5.13.8
+section=gpu_info
+vendor|amd
+card_path|/dev/dri/card1
+section=video_codecs
+h264
+hevc
+section=image_formats
+jpeg
+png
+section=capture_options
+eDP-1|1920x1080
+region
+/dev/video0|640x360@30hz|yuyv
+portal
+"""
+
+
+def test_parse_info_capture_options():
+    opts = gsr.parse_capture_options(INFO)
+    assert opts.monitors == ["eDP-1"]
+    assert opts.portal
+    assert gsr.choose_capture_target("auto", opts) == "screen"
+
+
+def test_parse_info_ignores_other_sections():
+    # "h264" and "jpeg" have no "|", "display_server|wayland" isn't a monitor.
+    assert gsr.parse_capture_options(INFO.split("section=capture_options")[0]).monitors == []
+
+
+def test_parse_gpu_info():
+    assert gsr.parse_gpu_info(INFO) == gsr.GpuInfo("amd", "/dev/dri/card1")
+    assert gsr.parse_gpu_info("") == gsr.GpuInfo()
+
+
+def settings(**kw):
+    return Settings(save_dir=Path("/clips"), **kw)
+
+
+def test_parse_without_kms():
+    opts = gsr.parse_capture_options(NO_KMS)
+    assert opts.monitors == []
+    assert opts.portal
+
+
+def test_parse_with_kms():
+    opts = gsr.parse_capture_options(WITH_KMS)
+    assert opts.monitors == ["eDP-1"]
+    assert opts.portal
+
+
+def test_auto_prefers_monitor():
+    assert gsr.choose_capture_target("auto", gsr.parse_capture_options(WITH_KMS)) == "screen"
+
+
+def test_auto_falls_back_to_portal():
+    assert gsr.choose_capture_target("auto", gsr.parse_capture_options(NO_KMS)) == "portal"
+
+
+def test_auto_with_nothing_fails():
+    with pytest.raises(gsr.CaptureError, match="programs.gpu-screen-recorder"):
+        gsr.choose_capture_target("auto", gsr.CaptureOptions())
+
+
+def test_named_monitor():
+    opts = gsr.parse_capture_options(WITH_KMS)
+    assert gsr.choose_capture_target("eDP-1", opts) == "eDP-1"
+    with pytest.raises(gsr.CaptureError, match="HDMI-A-1"):
+        gsr.choose_capture_target("HDMI-A-1", opts)
+
+
+def test_portal_unavailable():
+    with pytest.raises(gsr.CaptureError, match="portal"):
+        gsr.choose_capture_target("portal", gsr.CaptureOptions(monitors=["eDP-1"]))
+
+
+def _value(cmd, flag):
+    return cmd[cmd.index(flag) + 1]
+
+
+def test_default_command():
+    cmd = gsr.build_command(settings(), "screen", Path("/run/h/on-save.sh"), Path("/cfg/tok"))
+    assert cmd[0] == "gpu-screen-recorder"
+    assert _value(cmd, "-w") == "screen"
+    assert _value(cmd, "-r") == "30"
+    assert _value(cmd, "-c") == "mp4"
+    assert _value(cmd, "-k") == "h264"
+    assert _value(cmd, "-f") == "60"
+    assert _value(cmd, "-replay-storage") == "ram"
+    assert _value(cmd, "-a") == "default_output"  # desktop audio on, mic off
+    assert _value(cmd, "-ac") == "aac"
+    assert _value(cmd, "-sc") == "/run/h/on-save.sh"
+    assert _value(cmd, "-o") == "/clips"
+    assert "-restore-portal-session" not in cmd
+
+
+def test_portal_command_restores_session():
+    cmd = gsr.build_command(settings(), "portal", Path("/h"), Path("/cfg/tok"))
+    assert _value(cmd, "-restore-portal-session") == "yes"
+    assert _value(cmd, "-portal-session-token-filepath") == "/cfg/tok"
+
+
+def test_audio_sources():
+    assert gsr.audio_args(settings(microphone=True)) == [
+        "-a",
+        "default_output|default_input",
+        "-ac",
+        "aac",
+    ]
+    assert gsr.audio_args(settings(desktop_audio=False)) == []
+
+
+def test_save_hook_prints_marker(tmp_path):
+    hook = gsr.write_save_hook(tmp_path / "rt")
+    out = subprocess.run(
+        [str(hook), "/clips/Replay 1.mp4", "replay"], capture_output=True, text=True, check=True
+    ).stdout
+    assert gsr.parse_saved_line(out) == ("replay", "/clips/Replay 1.mp4")
+
+
+def test_parse_saved_line_ignores_other_output():
+    assert gsr.parse_saved_line("gsr info: hello") is None
+    assert gsr.parse_saved_line("hindsight-saved\treplay\t") is None
+
+
+def test_error_glued_to_other_output():
+    # Real stderr when the setcap'd gsr-kms-server can't get its capabilities.
+    line = (
+        "failed to inherit capabilities: Operation not permittedgsr error: "
+        "gsr_kms_client_init: kms server died or never started, exit code: 1"
+    )
+    assert gsr.is_error_line(line)
+    assert gsr.error_text(line) == "gsr_kms_client_init: kms server died or never started, exit code: 1"
+    assert not gsr.is_error_line("gsr info: pipewire setup finished")
+
+
+def test_save_failure_messages():
+    assert "Nothing is in the buffer" in gsr.save_failure_message(
+        "gsr error: failed to save replay: failed to find a video keyframe. perhaps replay was saved too fast"
+    )
+    assert gsr.save_failure_message("gsr error: Failed to save replay") == (
+        "Couldn't save the clip: Failed to save replay"
+    )
+    assert gsr.save_failure_message("gsr info: saved restore token") is None
