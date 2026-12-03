@@ -28,6 +28,7 @@
           packages = [
             (pkgs.python3.withPackages (ps: [
               ps.pyside6
+              ps.jeepney
               ps.pytest
               ps.setuptools
             ]))

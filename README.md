@@ -100,7 +100,7 @@ pytest
 python -m hindsight
 
 # Debian / Ubuntu (Debian 13 ships PySide6 6.8)
-sudo apt install python3-pyside6.qtquick python3-pyside6.qtdbus python3-pytest ffmpeg
+sudo apt install python3-pyside6.qtquick python3-pyside6.qtdbus python3-jeepney python3-pytest ffmpeg
 # plus gpu-screen-recorder, see above
 PYTHONPATH=src python3 -m pytest
 PYTHONPATH=src python3 -m hindsight
@@ -109,6 +109,8 @@ PYTHONPATH=src python3 -m hindsight
 ### What works so far
 
 There's no tray or window yet. `hindsight` runs in the terminal: it starts the replay buffer (30 seconds, desktop audio, no microphone) and logs what it's doing. In another terminal, `hindsight save` saves the buffer to `~/Videos/Hindsight/` and prints the clip's path. Stop it with <kbd>Ctrl</kbd>+<kbd>C</kbd>. Add `-v` to see gpu-screen-recorder's own output.
+
+<kbd>F8</kbd> also saves a clip. Hindsight asks your desktop for the key through the global shortcuts portal; the first time, Plasma asks you to confirm it. The desktop then owns the binding: change it in System Settings → Keyboard → Shortcuts → Hindsight. When run from source, Plasma lists it as `io.github.audixdev.Hindsight`, because the `.desktop` file that gives it its name isn't installed yet. If F8 is already taken, or your desktop has no global shortcuts portal, Hindsight says so and `hindsight save` still works. Start with `--no-hotkey` to skip the shortcut entirely.
 
 Without monitor capture (see below), Hindsight records through the desktop portal: the first time, KDE asks which screen to share, and Hindsight remembers the choice.
 

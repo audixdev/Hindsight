@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Hindsight
+GenericName=Instant replay
+Comment=Save the last 30 seconds of your screen as a clip
+Exec=hindsight
+Icon=hindsight
+Terminal=false
+Categories=AudioVideo;Video;Recorder;
+Keywords=clip;replay;record;screen;game;highlight;
+StartupNotify=false

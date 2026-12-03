@@ -14,7 +14,8 @@ requires-python = ">=3.11"
 # PySide6 (>= 6.8, Qt Quick + Qt Multimedia + Qt DBus), gpu-screen-recorder and
 # ffmpeg come from the distribution (apt / nixpkgs), not from PyPI, so they are
 # not listed here. Debian's PySide6 doesn't ship pip metadata.
-dependencies = []
+# jeepney talks to the GlobalShortcuts portal (QtDBus can't send its types).
+dependencies = ["jeepney>=0.8"]
 classifiers = [
     "Environment :: X11 Applications :: Qt",
     "Operating System :: POSIX :: Linux",

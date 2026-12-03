@@ -20,7 +20,9 @@ from dataclasses import asdict, dataclass
 from PySide6.QtCore import ClassInfo, QObject, Slot
 from PySide6.QtDBus import QDBusConnection, QDBusInterface, QDBusMessage
 
-BUS_NAME = "io.github.audixdev.Hindsight"
+from hindsight import APP_ID
+
+BUS_NAME = APP_ID
 OBJECT_PATH = "/io/github/audixdev/Hindsight"
 INTERFACE = BUS_NAME
 

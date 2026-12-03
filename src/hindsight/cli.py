@@ -24,6 +24,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="show gpu-screen-recorder's output"
     )
+    parser.add_argument(
+        "--no-hotkey",
+        action="store_true",
+        help="don't register a global shortcut (use `hindsight save` instead)",
+    )
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
     sub.add_parser("save", help="save the running instance's replay buffer as a clip")
     return parser
@@ -58,5 +63,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "save":
         return _save()
     from hindsight.app import run
+    from hindsight.settings import Settings
 
-    return run()
+    return run(Settings(use_global_shortcut=not args.no_hotkey))

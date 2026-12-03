@@ -86,6 +86,10 @@ class Settings:
     # Also accepts "portal", "screen" or a monitor name such as "eDP-1".
     capture: str = "auto"
     save_dir: Path = field(default_factory=default_save_dir)
+    # Key suggested to the desktop the first time. After that the desktop owns
+    # the binding and the user changes it in its shortcut settings.
+    hotkey: str = "F8"
+    use_global_shortcut: bool = True
 
     def validate(self) -> list[str]:
         """Return a list of problems; empty means the settings are usable."""

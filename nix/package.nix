@@ -16,7 +16,10 @@ python3Packages.buildPythonApplication {
 
   build-system = [ python3Packages.setuptools ];
 
-  dependencies = [ python3Packages.pyside6 ];
+  dependencies = [
+    python3Packages.pyside6
+    python3Packages.jeepney
+  ];
 
   nativeBuildInputs = [ qt6.wrapQtAppsHook ];
   buildInputs = [ qt6.qtbase ] ++ lib.optional (qt6 ? qtwayland) qt6.qtwayland;
