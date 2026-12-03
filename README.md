@@ -121,7 +121,7 @@ On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-
 ## Roadmap
 
 - [x] **Milestone 1: core loop.** Start the replay buffer, press a key, get a clip file (no UI)
-- [ ] Global hotkey through the GlobalShortcuts portal + `hindsight save`
+- [x] **Milestone 2: global hotkey.** F8 through the GlobalShortcuts portal, plus `hindsight save`
 - [ ] System tray with status icons
 - [ ] "Clip saved" toast
 - [ ] Clip library (QML)
