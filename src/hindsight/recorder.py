@@ -425,6 +425,7 @@ class Recorder(QObject):
 
     def _finish_save_ok(self, path: str) -> None:
         self._save_timer.stop()
+        path = str(gsr.rename_replay(Path(path)))
         self._set_state(State.RUNNING)
         log.info("Clip saved: %s", path)
         self.clipSaved.emit(path)

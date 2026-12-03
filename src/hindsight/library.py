@@ -212,6 +212,39 @@ class Library:
             raise LibraryError("Couldn't move the clip to the trash.")
         self._forget(clip)
 
+    def rename_replays(self) -> int:
+        """Rename gpu-screen-recorder's `Replay_<date>_<time>` files in the clips
+        folder to `Hindsight_<date>_<time>`, keeping their library entries.
+        Titles the user changed are kept. Returns how many were renamed."""
+        from hindsight.gsr import hindsight_name
+
+        renamed = 0
+        try:
+            files = sorted(p for p in self.clips_dir.iterdir() if is_clip_file(p))
+        except OSError:
+            return 0
+        for path in files:
+            new = hindsight_name(path)
+            if new is None:
+                continue
+            try:
+                path.rename(new)
+            except OSError as e:
+                log.warning("Couldn't rename %s: %s", path.name, e.strerror or e)
+                continue
+            renamed += 1
+            clip = self.find(path.absolute())
+            if clip is not None:
+                title = new.stem if clip.title == path.stem else clip.title
+                with self._db:
+                    self._db.execute(
+                        "UPDATE clips SET path = ?, title = ? WHERE id = ?",
+                        (str(new.absolute()), title, clip.id),
+                    )
+        if renamed:
+            log.info("Renamed %d clip(s) from Replay_… to Hindsight_….", renamed)
+        return renamed
+
     def sync(self) -> tuple[list[Clip], list[Clip]]:
         """Match the library to the clips folder. Returns (added, removed)."""
         removed = [c for c in self.clips() if not c.path.exists()]

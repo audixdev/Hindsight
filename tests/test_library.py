@@ -140,3 +140,28 @@ def test_newer_database_is_refused(tmp_path, clips_dir):
     conn.close()
     with pytest.raises(LibraryError, match="newer Hindsight"):
         Library(db, clips_dir)
+
+
+def test_rename_replays_keeps_library_entries(lib, clips_dir, tmp_path):
+    plain = lib.add(make_clip(clips_dir, "Replay_2026-12-03_20-29-58.mp4"))
+    titled = lib.add(make_clip(clips_dir, "Replay_2026-12-03_21-00-00.mp4"))
+    with lib._db:  # a title the user set (as a DB-only title) must survive
+        lib._db.execute("UPDATE clips SET title = 'Clutch' WHERE id = ?", (titled.id,))
+    thumb = tmp_path / "t.jpg"
+    thumb.write_bytes(b"x")
+    lib.set_thumbnail(plain.id, thumb)
+    untouched = make_clip(clips_dir, "Ace.mp4")
+    new_file = make_clip(clips_dir, "Replay_2026-12-04_08-00-00.mkv")  # not in the library yet
+
+    assert lib.rename_replays() == 3
+    got = lib.get(plain.id)
+    assert got.path == clips_dir / "Hindsight_2026-12-03_20-29-58.mp4"
+    assert got.title == "Hindsight_2026-12-03_20-29-58"
+    assert got.thumbnail == thumb
+    assert lib.get(titled.id).title == "Clutch"
+    assert untouched.exists()
+    assert not new_file.exists() and (clips_dir / "Hindsight_2026-12-04_08-00-00.mkv").exists()
+    assert lib.rename_replays() == 0  # nothing left to do
+    added, removed = lib.sync()
+    assert sorted(c.path.name for c in added) == ["Ace.mp4", "Hindsight_2026-12-04_08-00-00.mkv"]
+    assert removed == []

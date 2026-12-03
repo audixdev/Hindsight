@@ -200,6 +200,41 @@ def save_failure_message(stderr_line: str) -> str | None:
     return None
 
 
+# gpu-screen-recorder names replays Replay_%Y-%m-%d_%H-%M-%S.<ext>
+_REPLAY_NAME = re.compile(r"^Replay_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})$")
+CLIP_PREFIX = "Hindsight_"
+
+
+def hindsight_name(path: Path) -> Path | None:
+    """`Replay_2026-12-03_20-29-58.mp4` -> `Hindsight_2026-12-03_20-29-58.mp4` (same folder).
+
+    None if the file isn't named like a gpu-screen-recorder replay. Adds " (2)",
+    " (3)"... if the name is taken.
+    """
+    m = _REPLAY_NAME.match(path.stem)
+    if not m:
+        return None
+    stem = CLIP_PREFIX + m.group(1)
+    candidate = path.with_name(stem + path.suffix)
+    n = 2
+    while candidate.exists():
+        candidate = path.with_name(f"{stem} ({n}){path.suffix}")
+        n += 1
+    return candidate
+
+
+def rename_replay(path: Path) -> Path:
+    """Give a freshly saved replay Hindsight's name. Returns the path it ends up at."""
+    new = hindsight_name(path)
+    if new is None:
+        return path
+    try:
+        path.rename(new)
+    except OSError:
+        return path
+    return new
+
+
 def is_error_line(stderr_line: str) -> bool:
     # Not startswith: helper processes print without a trailing newline, so an
     # error can arrive glued to the end of their output.

@@ -499,7 +499,8 @@ ApplicationWindow {
                 Drag.active: chipDrag.active
                 Drag.dragType: Drag.Automatic
                 Drag.supportedActions: Qt.CopyAction
-                Drag.mimeData: { "text/uri-list": shareDialog.resultUrl }
+                // file URL plus a portal transfer key, so Flatpak apps can read it
+                Drag.mimeData: shareDialog.state === "done" ? library.dragData(shareDialog.resultPath) : ({})
             }
             Label {
                 width: parent.width

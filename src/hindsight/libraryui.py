@@ -25,7 +25,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QDesktopServices, QFontDatabase, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 
-from hindsight import export
+from hindsight import export, filetransfer
 from hindsight.export import ExportError, ExportJob, Exporter
 from hindsight.library import Clip, Library, LibraryError
 from hindsight.media import MediaInfo, MediaWorker
@@ -212,6 +212,7 @@ class LibraryController(QObject):
         worker.thumbnailReady.connect(self._on_thumbnail)
         self.exporter = Exporter(self)
         self._clipboard_url: QUrl | None = None
+        self.transfers = filetransfer.FileTransfer()
         self._export_progress = 0.0
         self._export_kind = ""
         self.exporter.progress.connect(self._on_export_progress)
@@ -360,6 +361,11 @@ class LibraryController(QObject):
         data.setUrls([url])
         # GTK file managers read this one.
         data.setData("x-special/gnome-copied-files", f"copy\n{url.toString()}".encode())
+        # Sandboxed apps (Flatpak Discord) can't read the path; they use this key.
+        key = self.transfers.key_for(Path(path))
+        if key:
+            for mime in filetransfer.MIME_TYPES:
+                data.setData(mime, key.encode())
         QGuiApplication.clipboard().setMimeData(data)
         self._clipboard_url = url
         return ""
@@ -375,6 +381,17 @@ class LibraryController(QObject):
         if clipboard.ownsClipboard() or (current is not None and self._clipboard_url in current.urls()):
             clipboard.clear()
         self._clipboard_url = None
+
+    @Slot(str, result="QVariantMap")
+    def dragData(self, path: str) -> dict:  # noqa: N802
+        """MIME data for dragging the file out of Hindsight (QML's Drag.mimeData)."""
+        # text/uri-list must be percent-encoded (RFC 2483); spaces break receivers.
+        data = {"text/uri-list": Path(path).absolute().as_uri() + "\r\n"}
+        key = self.transfers.key_for(Path(path)) if Path(path).is_file() else ""
+        if key:
+            for mime in filetransfer.MIME_TYPES:
+                data[mime] = key
+        return data
 
     @Slot(str)
     def showFile(self, path: str) -> None:  # noqa: N802

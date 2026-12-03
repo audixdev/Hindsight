@@ -65,7 +65,8 @@ def on_save(_sig, _frame):
     if mode == "fail-save":
         print("gsr error: Failed to save replay", file=sys.stderr, flush=True)
         return
-    path = out_dir / f"Replay_fake_{counter}.{container}"
+    # Named like gpu-screen-recorder does: Replay_%Y-%m-%d_%H-%M-%S
+    path = out_dir / f"Replay_2026-12-03_20-29-{counter:02d}.{container}"
     path.write_bytes(b"\x00" * 16)
     if mode == "ok" and hook:
         subprocess.run([hook, str(path), "replay"], check=False)

@@ -110,7 +110,7 @@ PYTHONPATH=src python3 -m hindsight
 
 ### What works so far
 
-`hindsight` starts the replay buffer (30 seconds, desktop audio, no microphone), puts the eye icon in your system tray and logs what it's doing to the terminal. In another terminal, `hindsight save` saves the buffer to `~/Videos/Hindsight/` and prints the clip's path. Add `-v` to see gpu-screen-recorder's own output.
+`hindsight` starts the replay buffer (30 seconds, desktop audio, no microphone), puts the eye icon in your system tray and logs what it's doing to the terminal. In another terminal, `hindsight save` saves the buffer to `~/Videos/Hindsight/` as `Hindsight_<date>_<time>.mp4` and prints the clip's path. Add `-v` to see gpu-screen-recorder's own output.
 
 The tray icon shows the buffer's state: ⏪ in the eye while it's running, an amber badge for a moment after a save, and a red badge when the buffer has stopped. Its menu has Open library, Save clip, Open clips folder, Quit and, after an error, Retry. Left-click opens the library.
 
@@ -118,7 +118,7 @@ The library shows every clip in `~/Videos/Hindsight/`, newest first, with a thum
 
 **Trim** (<kbd>T</kbd>) shows two handles on the timeline: drag them, or press <kbd>I</kbd> and <kbd>O</kbd> to set the start and end at the playhead. The selection plays on a loop. *Save trimmed clip* saves it as a new clip next to the original, cut on the exact frame; the original isn't touched.
 
-**Share** makes a copy to send somewhere: *Discord* (under 10 MB, 720p, so it fits without Nitro), *720p* or *1080p*. If you're trimming, it shares just the selection. Copies go to `~/Videos/Hindsight/Shared/`. When it's done, drag the file from the dialog into Discord or a browser, use *Copy file* and paste it, or *Show in folder*. Trimming and sharing re-encode with ffmpeg (x264) on the CPU, which takes a few seconds for a 30-second clip. Every save shows a "Clip saved" notification; click it to open the clip, or use Show in folder. Failed saves, a stopped buffer and hotkey problems are notifications too.
+**Share** makes a copy to send somewhere: *Discord* (under 10 MB, 720p, so it fits without Nitro), *720p* or *1080p*. If you're trimming, it shares just the selection. Copies go to `~/Videos/Hindsight/Shared/`. When it's done, drag the file from the dialog into Discord or a browser, use *Copy file* and paste it, or *Show in folder*. Apps installed as Flatpaks (like Discord from Flathub) can't read your Videos folder, so Hindsight hands them the file through the desktop's file-transfer portal, the same way Dolphin does. Trimming and sharing re-encode with ffmpeg (x264) on the CPU, which takes a few seconds for a 30-second clip. Every save shows a "Clip saved" notification; click it to open the clip, or use Show in folder. Failed saves, a stopped buffer and hotkey problems are notifications too.
 
 <kbd>F8</kbd> also saves a clip. Hindsight asks your desktop for the key through the global shortcuts portal; the first time, Plasma asks you to confirm it. The desktop then owns the binding: change it in System Settings → Keyboard → Shortcuts → Hindsight. When run from source, Plasma lists it as `io.github.audixdev.Hindsight`, because the `.desktop` file that gives it its name isn't installed yet. If F8 is already taken, or your desktop has no global shortcuts portal, Hindsight says so and `hindsight save` still works. Start with `--no-hotkey` to skip the shortcut entirely.
 

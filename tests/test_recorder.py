@@ -93,6 +93,8 @@ def test_start_and_save(make_recorder, wait_until):
     assert r.save() == "Already saving a clip."
     assert wait_until(lambda: saved)
     assert Path(saved[0]).is_file()
+    assert Path(saved[0]).name == "Hindsight_2026-12-03_20-29-01.mp4"  # not Replay_…
+    assert not list(Path(saved[0]).parent.glob("Replay_*"))
     assert r.state == State.RUNNING
 
 
@@ -116,7 +118,7 @@ def test_save_falls_back_to_newest_file(make_recorder, wait_until):
     time.sleep(0.3)
     r.save()
     assert wait_until(lambda: saved, timeout=3)
-    assert saved[0].endswith("Replay_fake_1.mp4")
+    assert saved[0].endswith("Hindsight_2026-12-03_20-29-01.mp4")  # renamed from Replay_…
 
 
 def test_save_before_running(make_recorder):

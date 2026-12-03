@@ -99,6 +99,7 @@ class HindsightApp(QObject):
         except (LibraryError, OSError) as e:
             log.error("The clip library is off: %s", e)
         if self.library is not None:
+            self.library.rename_replays()  # older clips named Replay_… by gpu-screen-recorder
             worker = MediaWorker(cache_dir() / "thumbnails", parent=self)
             self.library_controller = LibraryController(self.library, worker, parent=self)
             self.library_controller.show_in_folder = lambda path: show_in_file_manager(self.desktop_bus, path)
@@ -158,6 +159,7 @@ class HindsightApp(QObject):
             self.library_controller.worker.stop()
             self.library_controller.exporter.cancel()
             self.library_controller.release_clipboard()
+            self.library_controller.transfers.close()
         if self.library is not None:
             self.library.close()
             self.library = None

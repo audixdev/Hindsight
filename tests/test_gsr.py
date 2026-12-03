@@ -171,3 +171,29 @@ def test_save_failure_messages():
         "Couldn't save the clip: Failed to save replay"
     )
     assert gsr.save_failure_message("gsr info: saved restore token") is None
+
+
+def test_hindsight_name(tmp_path):
+    replay = tmp_path / "Replay_2026-12-03_20-29-58.mp4"
+    assert gsr.hindsight_name(replay) == tmp_path / "Hindsight_2026-12-03_20-29-58.mp4"
+    assert gsr.hindsight_name(tmp_path / "Replay_2026-12-03_20-29-58.mkv").suffix == ".mkv"
+    for other in ("Ace.mp4", "Replay_long.mp4", "Hindsight_2026-12-03_20-29-58.mp4", "Replay_2026-12-03.mp4"):
+        assert gsr.hindsight_name(tmp_path / other) is None
+
+
+def test_hindsight_name_avoids_existing(tmp_path):
+    (tmp_path / "Hindsight_2026-12-03_20-29-58.mp4").write_bytes(b"")
+    (tmp_path / "Hindsight_2026-12-03_20-29-58 (2).mp4").write_bytes(b"")
+    new = gsr.hindsight_name(tmp_path / "Replay_2026-12-03_20-29-58.mp4")
+    assert new.name == "Hindsight_2026-12-03_20-29-58 (3).mp4"
+
+
+def test_rename_replay(tmp_path):
+    replay = tmp_path / "Replay_2026-12-03_20-29-58.mp4"
+    replay.write_bytes(b"clip")
+    new = gsr.rename_replay(replay)
+    assert new.name == "Hindsight_2026-12-03_20-29-58.mp4" and new.read_bytes() == b"clip"
+    assert not replay.exists()
+    assert gsr.rename_replay(tmp_path / "Ace.mp4") == tmp_path / "Ace.mp4"  # left alone
+    gone = tmp_path / "Replay_2026-12-03_20-30-00.mp4"
+    assert gsr.rename_replay(gone) == gone  # rename failed: keep the path we have
