@@ -8,47 +8,38 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/audixdev/Hindsight/releases/latest"><img src="https://img.shields.io/github/v/release/audixdev/Hindsight?style=flat-square&color=FFB020&labelColor=121318&label=release" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/status-early%20development-FFB020?style=flat-square&labelColor=121318" alt="Status: early development">
-  <img src="https://img.shields.io/badge/platform-Linux-FFB020?style=flat-square&labelColor=121318" alt="Platform: Linux">
   <img src="https://img.shields.io/badge/desktop-KDE%20Plasma-FFB020?style=flat-square&labelColor=121318" alt="Desktop: KDE Plasma">
   <img src="https://img.shields.io/badge/NixOS-flake-FFB020?style=flat-square&logo=nixos&logoColor=white&labelColor=121318" alt="NixOS flake">
   <img src="https://img.shields.io/badge/Debian-.deb-FFB020?style=flat-square&logo=debian&logoColor=white&labelColor=121318" alt="Debian package">
-  <img src="https://img.shields.io/badge/Python-PySide6-FFB020?style=flat-square&logo=python&logoColor=white&labelColor=121318" alt="Python + PySide6">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-FFB020?style=flat-square&labelColor=121318" alt="License: GPL-3.0-or-later"></a>
 </p>
 
----
-
 > [!WARNING]
-> Hindsight is in early development and isn't usable yet. This README describes what it's being built to do. Follow the [roadmap](#roadmap) to see where it stands.
+> **Hindsight is in early development.** Version 0.1.0 works day to day, but expect rough edges, and expect things to change between releases: settings, file layout, the library database and the UI may all move around. Please [report what breaks](https://github.com/audixdev/Hindsight/issues).
 
-## What it is
+<p align="center">
+  <img src="assets/screenshots/library.png" alt="The Hindsight library: clips sorted by game, with thumbnails, length and size" width="100%">
+</p>
+
+## Why
 
 You only know a moment was worth saving after it happens. Tools like [Medal](https://medal.tv) solve this on Windows. Hindsight brings the same idea to Linux, built natively for it.
 
-- **Replay buffer.** Hindsight records the last 30 seconds (configurable) in the background, with GPU encoding so it doesn't cost you frames.
-- **One key to save.** Press <kbd>F8</kbd> (rebindable) and the buffer is written to a clip. You get a toast and a tray icon change, and the game keeps its focus.
-- **Clip library.** Browse, play and rename your clips, sorted by game and date.
-- **Quick trim.** Cut a clip down to the good part and export a share-sized copy.
-- **Plays nice with Linux.** Works on Wayland through the desktop portal, ties into KDE Plasma's tray and global shortcuts, and has a `hindsight save` command you can bind to anything.
+## Features
 
-## How it works
-
-| Part | Tool |
-| --- | --- |
-| Capture and replay buffer | [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/) |
-| Trimming and export | ffmpeg |
-| App and UI | Python + PySide6 (Qt Quick / QML) |
-| Clip library | SQLite |
-| Playback | Qt Multimedia (libmpv as fallback) |
-| Global hotkey | XDG GlobalShortcuts portal, plus the `hindsight save` CLI |
-
-## Supported systems
-
-- **Desktop:** KDE Plasma (Wayland and X11). Other desktops may work but aren't tested yet.
-- **Distros:** Debian-based distros (Debian, Ubuntu, Linux Mint, Pop!\_OS, …) and NixOS.
-- **GPU:** anything gpu-screen-recorder supports (NVIDIA, AMD, Intel).
+- **Replay buffer.** The last 30 seconds (up to 5 minutes) are always recorded in the background, GPU-encoded so it doesn't cost you frames.
+- **One key to save.** Press <kbd>F8</kbd> and the buffer becomes a clip. You get a sound and a notification, and your game keeps focus.
+- **Sorted by game.** Clips land in a folder named after the game you were playing: Steam (native and Proton), Lutris, Heroic, Bottles, Wine and other full-screen games.
+- **Clip library.** Browse, play, rename and delete clips, and filter by game.
+- **Frame-accurate trims.** Cut a clip down to the good part without touching the original.
+- **Share-ready copies.** One click for a Discord-sized copy (under 10 MB), 720p or 1080p. Drag it straight into Discord or a browser, Flatpak apps included.
+- **Fits into your desktop.** Tray icon, desktop notifications, Plasma global shortcuts, and a `hindsight save` command you can bind to anything.
 
 ## Install
+
+Grab the latest version from the [releases page](https://github.com/audixdev/Hindsight/releases/latest).
 
 ### NixOS (flake)
 
@@ -61,98 +52,171 @@ imports = [ inputs.hindsight.nixosModules.default ];
 programs.hindsight.enable = true;
 ```
 
-The module installs Hindsight and turns on `programs.gpu-screen-recorder`, which Hindsight needs to record your monitors directly. Hindsight then shows up in your app launcher.
+The module installs Hindsight and turns on `programs.gpu-screen-recorder`, which Hindsight needs to record your monitors directly.
 
 ### Debian / Ubuntu
 
-Hindsight needs GPU Screen Recorder:
+Hindsight records through [GPU Screen Recorder](https://git.dec05eba.com/gpu-screen-recorder/about/). Install it first:
 
-- **Debian 14 (testing), Debian unstable and newer Ubuntu:** `sudo apt install gpu-screen-recorder-cli`
-- **Debian 13 and Ubuntu 26.04:** these don't package it. Install the GPU Screen Recorder app from Flathub instead, and Hindsight uses it:
+- **Debian 14 (testing), Debian unstable and newer Ubuntu:**
+
+  ```sh
+  sudo apt install gpu-screen-recorder-cli
+  ```
+
+- **Debian 13 and Ubuntu 26.04** don't package it. Install the Flathub app instead and Hindsight will use it (the first time it records a monitor directly, it may ask for your password once):
 
   ```sh
   flatpak install flathub com.dec05eba.gpu_screen_recorder
   ```
 
-  The first time it records a monitor directly, it may ask for your password once.
-
-Then install Hindsight's `.deb`:
+Then download `hindsight_*.deb` from the [latest release](https://github.com/audixdev/Hindsight/releases/latest) and install it:
 
 ```sh
 sudo apt install ./hindsight_*.deb
 ```
 
-The `.deb` is attached to each [release](https://github.com/audixdev/Hindsight/releases). Until the first one is out, build it yourself (see below).
+## Getting started
 
-## Usage
+1. Start **Hindsight** from your app launcher. The eye icon appears in your system tray, with ⏪ in it while the buffer is running.
+2. The first time, Plasma asks you to confirm the <kbd>F8</kbd> shortcut. If Hindsight can't record your monitor directly, it also asks which screen to share; it remembers the choice.
+3. Play. When something good happens, press <kbd>F8</kbd>.
+4. Click the tray icon to open the library.
 
-1. Start Hindsight. It appears in your system tray, and the eye icon shows ⏪ while the buffer is running.
-2. Play.
-3. Press <kbd>F8</kbd> when something good happens. The clip lands in `~/Videos/Hindsight/`.
+Clips are saved to `~/Videos/Hindsight/`, in a folder per game.
 
-From the terminal:
+From a terminal:
 
 ```sh
-hindsight            # start the app (tray + replay buffer)
-hindsight save       # save the current buffer as a clip
+hindsight          # start the app (or open the library if it's already running)
+hindsight save     # save the current buffer as a clip
 ```
 
-To use a different key, change it in Settings or bind `hindsight save` in System Settings → Shortcuts.
+## Using it
+
+<details>
+<summary><b>Library and player</b></summary>
+
+The library shows every clip in your clips folder, newest first, with a thumbnail, length, size and resolution. Files you add or delete yourself show up the next time you open it. Each clip shows its game, and you can filter the library to one game.
+
+Click a clip to play it:
+
+| Key | Action |
+| --- | --- |
+| <kbd>Space</kbd> | Play / pause |
+| <kbd>←</kbd> <kbd>→</kbd> | Skip 5 seconds |
+| <kbd>M</kbd> | Mute |
+| <kbd>T</kbd> | Trim |
+| <kbd>Esc</kbd> | Back to the library |
+
+Rename changes the file's name too. Delete moves the clip to the trash. Right-click a clip for the same actions.
+
+</details>
+
+<details>
+<summary><b>Trim and share</b></summary>
+
+**Trim** (<kbd>T</kbd>) shows two handles on the timeline. Drag them, or press <kbd>I</kbd> and <kbd>O</kbd> to set the start and end at the playhead. The selection plays on a loop. *Save trimmed clip* saves it as a new clip next to the original, cut on the exact frame.
+
+**Share** makes a copy to send somewhere: *Discord* (under 10 MB, 720p, fits without Nitro), *720p* or *1080p*. While trimming, it shares just the selection. Copies go to `~/Videos/Hindsight/Shared/`. When it's done, drag the file from the dialog into Discord or a browser, use *Copy file* and paste it, or *Show in folder*.
+
+Flatpak apps (like Discord from Flathub) can't read your Videos folder, so Hindsight hands them the file through the desktop's file-transfer portal, the same way Dolphin does. Trimming and sharing re-encode on the CPU with ffmpeg, which takes a few seconds for a 30-second clip.
+
+</details>
+
+<details>
+<summary><b>Game folders</b></summary>
+
+When you save, Hindsight works out which game you're playing and puts the clip in a folder named after it, like `~/Videos/Hindsight/Counter-Strike 2/`. It recognises:
+
+- Steam games, native and Proton, from any of your Steam library folders
+- games started from Lutris, Heroic, Bottles or Wine
+- other games running full screen, named after their window title
+
+Clips from anything else, like a browser, stay in the main folder. On Plasma, Hindsight asks KWin which window has focus; on other desktops it uses the Steam game that's running, if there is one. Turn game folders off in Settings.
+
+</details>
+
+<details>
+<summary><b>Settings</b></summary>
+
+Open Settings from the sliders icon in the library or *Settings…* in the tray menu. Changes apply right away and are saved to `~/.config/hindsight/settings.json`.
+
+- **Replay buffer:** length (15 seconds to 5 minutes), quality, frame rate, and which screen to record. Changing these restarts the buffer, so what's in it is lost.
+- **Audio:** desktop audio and microphone on or off, and which device each records.
+- **Clips:** the save folder (the library follows it), and whether clips go into a folder per game.
+- **Save clip shortcut:** shows the key and opens your desktop's shortcut settings. The desktop owns the key, so that's where it's changed (System Settings → Keyboard → Shortcuts → Hindsight).
+- **Sounds:** a short chime when a clip is saved and a lower one if saving fails, with a volume and a *Test* button. The chime can end up in your next clip if you record desktop audio.
+
+</details>
+
+<details>
+<summary><b>Tray and notifications</b></summary>
+
+The tray icon shows the buffer's state: ⏪ in the eye while it's running, an amber badge for a moment after a save, and a red badge when the buffer has stopped. Left-click opens the library. The menu has Open library, Save clip, Open clips folder, Settings, Quit and, after an error, Retry.
+
+Every save shows a "Clip saved" notification; click it to open the clip, or use Show in folder. Failed saves, a stopped buffer and shortcut problems are notifications too.
+
+</details>
+
+## Supported systems
+
+| | |
+| --- | --- |
+| **Desktop** | KDE Plasma 6, Wayland and X11. Other desktops may work but aren't tested. |
+| **Distros** | NixOS, Debian 13+ and derivatives (Ubuntu, Linux Mint, Pop!\_OS, …) |
+| **GPUs** | AMD, Intel and NVIDIA, including hybrid laptops |
+
+## Troubleshooting
+
+- **F8 doesn't save.** Another app may already own F8, or your desktop has no global shortcuts portal. Hindsight tells you when this happens. Change the key in System Settings → Keyboard → Shortcuts → Hindsight, or bind `hindsight save` to any key. Start with `--no-hotkey` to skip the shortcut entirely.
+- **It asks which screen to share every time, or can't record a monitor.** On NixOS, recording a monitor directly needs `programs.gpu-screen-recorder.enable = true;` (the Hindsight module turns it on).
+- **Laptop with two GPUs.** Don't start Hindsight with `nvidia-offload` or `prime-run`. GPU Screen Recorder records on the GPU that drives the screen, and forcing the other one breaks capture.
+- **Something else.** Run `hindsight -v` in a terminal to see what it and GPU Screen Recorder are doing, and include that in your [issue](https://github.com/audixdev/Hindsight/issues).
 
 ## Building from source
 
 ```sh
 git clone https://github.com/audixdev/Hindsight.git
 cd Hindsight
+```
 
-# NixOS: dev shell with PySide6, pytest, ffmpeg and gpu-screen-recorder
+**NixOS** (dev shell with PySide6, pytest, ffmpeg and gpu-screen-recorder):
+
+```sh
 nix develop
 pytest
 python -m hindsight
-
-# Debian / Ubuntu (Debian 13 ships PySide6 6.8)
-sudo apt install python3-pyside6.qtquick python3-pyside6.qtwidgets python3-pyside6.qtsvg \
-  python3-pyside6.qtdbus python3-pyside6.qtmultimedia python3-jeepney python3-pytest ffmpeg \
-  qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtmultimedia
-# plus gpu-screen-recorder, see above
-PYTHONPATH=src python3 -m pytest
-PYTHONPATH=src python3 -m hindsight
-
-# Build the .deb (needs dpkg-deb; on NixOS: nix shell nixpkgs#dpkg)
-sh packaging/debian/build-deb.sh          # writes dist/hindsight_<version>-1_all.deb
 ```
 
-### What works so far
+**Debian / Ubuntu** (Debian 13 ships PySide6 6.8), plus GPU Screen Recorder as above:
 
-`hindsight` starts the replay buffer (30 seconds, desktop audio, no microphone), puts the eye icon in your system tray and logs what it's doing to the terminal. In another terminal, `hindsight save` saves the buffer to `~/Videos/Hindsight/` as `Hindsight_<date>_<time>.mp4` and prints the clip's path. Add `-v` to see gpu-screen-recorder's own output.
+```sh
+sudo apt install python3-pyside6.qtquick python3-pyside6.qtwidgets python3-pyside6.qtsvg \
+  python3-pyside6.qtdbus python3-pyside6.qtmultimedia python3-jeepney python3-pytest ffmpeg \
+  dbus-daemon qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtmultimedia
+PYTHONPATH=src python3 -m pytest
+PYTHONPATH=src python3 -m hindsight
+```
 
-The tray icon shows the buffer's state: ⏪ in the eye while it's running, an amber badge for a moment after a save, and a red badge when the buffer has stopped. Its menu has Open library, Save clip, Open clips folder, Quit and, after an error, Retry. Left-click opens the library.
+**Build the .deb** (needs `dpkg-deb`; on NixOS: `nix shell nixpkgs#dpkg`):
 
-The library shows every clip in `~/Videos/Hindsight/`, newest first, with a thumbnail, its length, size and resolution. Clips you add to or delete from the folder yourself show up the next time you open it. Click a clip to play it (<kbd>Space</kbd> plays and pauses, <kbd>←</kbd>/<kbd>→</kbd> skip 5 seconds, <kbd>M</kbd> mutes, <kbd>Esc</kbd> goes back). Rename changes the file's name too; Delete moves the clip to the trash. Right-click a clip for the same actions. Running `hindsight` again while it's already running opens the library.
+```sh
+sh packaging/debian/build-deb.sh    # writes dist/hindsight_<version>-1_all.deb
+```
 
-**Trim** (<kbd>T</kbd>) shows two handles on the timeline: drag them, or press <kbd>I</kbd> and <kbd>O</kbd> to set the start and end at the playhead. The selection plays on a loop. *Save trimmed clip* saves it as a new clip next to the original, cut on the exact frame; the original isn't touched.
+When run from source, Plasma lists the shortcut under `io.github.audixdev.Hindsight`, because the `.desktop` file that names it isn't installed.
 
-**Share** makes a copy to send somewhere: *Discord* (under 10 MB, 720p, so it fits without Nitro), *720p* or *1080p*. If you're trimming, it shares just the selection. Copies go to `~/Videos/Hindsight/Shared/`. When it's done, drag the file from the dialog into Discord or a browser, use *Copy file* and paste it, or *Show in folder*. Apps installed as Flatpaks (like Discord from Flathub) can't read your Videos folder, so Hindsight hands them the file through the desktop's file-transfer portal, the same way Dolphin does. Trimming and sharing re-encode with ffmpeg (x264) on the CPU, which takes a few seconds for a 30-second clip.
+### Under the hood
 
-Every save shows a "Clip saved" notification; click it to open the clip, or use Show in folder. Failed saves, a stopped buffer and hotkey problems are notifications too.
-
-**Game folders.** When you save, Hindsight works out which game you're playing and puts the clip in a folder named after it, like `~/Videos/Hindsight/Counter-Strike 2/`. It recognises Steam games (native and Proton, from any of your Steam library folders), games started from Lutris, Heroic, Bottles or Wine, and other games running full screen, which are named after their window title. Clips from anything else, like a browser, stay in the main folder. The library shows each clip's game and can show one game at a time. On Plasma, Hindsight asks KWin which window has focus; on other desktops it uses the Steam game that's running, if there's one. Turn the folders off in Settings.
-
-**Settings** (the sliders icon in the library, or *Settings…* in the tray menu) change things as you go, and Hindsight remembers them in `~/.config/hindsight/settings.json`:
-
-- *Replay buffer*: length (15 seconds to 5 minutes), quality, frame rate, and which screen to record. Changing these restarts the buffer, so what's in it is lost.
-- *Audio*: desktop audio and microphone on or off, and which device each one records.
-- *Clips*: the folder clips are saved to (the library follows it), and whether clips go into a folder per game.
-- *Save clip shortcut*: shows the key and opens your desktop's shortcut settings to change it. The desktop owns the key, so that's where it's changed.
-- *Sounds*: a short chime plays once a clip is saved, and a lower one if saving fails. Turn it off or set its volume, and use *Test* to hear it. The sound can end up in your next clip if it records desktop audio.
-
-<kbd>F8</kbd> also saves a clip. Hindsight asks your desktop for the key through the global shortcuts portal; the first time, Plasma asks you to confirm it. The desktop then owns the binding: change it in System Settings → Keyboard → Shortcuts → Hindsight. When run from source, Plasma lists it as `io.github.audixdev.Hindsight`, because the `.desktop` file that gives it its name isn't installed yet. If F8 is already taken, or your desktop has no global shortcuts portal, Hindsight says so and `hindsight save` still works. Start with `--no-hotkey` to skip the shortcut entirely.
-
-Without monitor capture (see below), Hindsight records through the desktop portal: the first time, KDE asks which screen to share, and Hindsight remembers the choice.
-
-On NixOS, recording a whole monitor also needs `programs.gpu-screen-recorder.enable = true;` in your system config.
-
-On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-run`. gpu-screen-recorder records on the GPU that drives the screen, and forcing the other GPU breaks capture.
+| Part | Tool |
+| --- | --- |
+| Capture and replay buffer | [gpu-screen-recorder](https://git.dec05eba.com/gpu-screen-recorder/about/) |
+| Trimming and export | ffmpeg |
+| App and UI | Python + PySide6 (Qt Quick / QML) |
+| Clip library | SQLite |
+| Playback | Qt Multimedia |
+| Global hotkey | XDG GlobalShortcuts portal, plus the `hindsight save` CLI |
 
 ## Roadmap
 
@@ -165,9 +229,11 @@ On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-
 - [x] **Milestone 7: packaging.** NixOS package and module, and a `.deb` for Debian and Ubuntu
 - [x] **Milestone 8: games.** Per-game folders and auto-detected game names
 
+**0.1.0 is the first release**, covering all of the above.
+
 ## Contributing
 
-Issues and ideas are welcome, especially from people on distros or GPUs other than the ones above. Before starting a large change, open an issue so we can talk it through.
+Issues and ideas are welcome, especially from people on distros, desktops or GPUs other than the ones above. Before starting a large change, open an issue so we can talk it through.
 
 ## Brand
 
