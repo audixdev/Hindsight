@@ -226,3 +226,43 @@ def test_retry_after_error(make_recorder, wait_until, monkeypatch):
     assert r.start()
     assert r.error == ""
     assert wait_until(lambda: r.state == State.RUNNING)
+
+
+def test_apply_restarts_only_for_recording_changes(make_recorder, wait_until, tmp_path):
+    from dataclasses import replace
+
+    r = make_recorder()
+    r.start()
+    assert wait_until(lambda: r.state == State.RUNNING)
+    first = r._process
+    assert not r.apply(replace(r.settings, sound_volume=10))
+    assert r._process is first
+    assert r.apply(replace(r.settings, buffer_seconds=60))
+    assert wait_until(lambda: r.state == State.RUNNING)
+    assert r._process is not first
+    assert r.command[r.command.index("-r") + 1] == "60"
+
+
+def test_apply_waits_for_a_save(make_recorder, wait_until):
+    from dataclasses import replace
+
+    r = make_recorder()
+    saved = collect(r.clipSaved)
+    r.start()
+    assert wait_until(lambda: r.state == State.RUNNING)
+    time.sleep(0.3)
+    assert r.save() is None
+    first = r._process
+    assert r.apply(replace(r.settings, fps=30))
+    assert r._process is first  # not killed mid-save
+    assert wait_until(lambda: saved)
+    assert wait_until(lambda: r._process is not first and r.state == State.RUNNING)
+    assert r.command[r.command.index("-f") + 1] == "30"
+
+
+def test_apply_before_start(make_recorder):
+    from dataclasses import replace
+
+    r = make_recorder()
+    assert not r.apply(replace(r.settings, buffer_seconds=60))
+    assert r.settings.buffer_seconds == 60

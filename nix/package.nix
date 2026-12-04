@@ -54,11 +54,11 @@ python3Packages.buildPythonApplication {
     )
   '';
 
-  # Tray icons, fonts and the notification icon are read at runtime from
+  # Tray icons, fonts, sounds and the notification icon are read at runtime from
   # share/hindsight/brand (see hindsight/resources.py).
   postInstall = ''
     mkdir -p $out/share/hindsight/brand
-    cp -r assets/brand/{svg,png,fonts,tokens.json} $out/share/hindsight/brand/
+    cp -r assets/brand/{svg,png,fonts,sounds,tokens.json} $out/share/hindsight/brand/
   '';
 
   # dbus-daemon for the private test buses, ffmpeg for the thumbnail tests.

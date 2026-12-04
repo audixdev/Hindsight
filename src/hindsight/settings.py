@@ -1,16 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Settings and standard paths. No Qt here, so it's easy to test.
 
-Milestone 1 only uses the defaults; the Settings page (milestone 6) will load
-and save them.
+Settings are stored as JSON in ~/.config/hindsight/settings.json. Unknown keys
+are ignored and invalid values fall back to the default, so a hand-edited or
+older file never stops Hindsight from starting.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import os
 import re
-from dataclasses import dataclass, field
+import tempfile
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 CLIPS_SUBDIR = "Hindsight"
 
@@ -19,6 +25,11 @@ MIN_BUFFER_SECONDS = 2
 MAX_BUFFER_SECONDS = 86400
 
 QUALITIES = ("medium", "high", "very_high", "ultra")
+# What the Settings page offers. Hand-edited values in between still work.
+BUFFER_CHOICES = (15, 30, 60, 120, 180, 300)
+FPS_CHOICES = (30, 60, 120)
+DEFAULT_OUTPUT = "default_output"
+DEFAULT_INPUT = "default_input"
 CONTAINERS = ("mp4", "mkv")
 AUDIO_CODECS = ("aac", "opus")
 
@@ -99,6 +110,14 @@ class Settings:
     # Key suggested to the desktop the first time. After that the desktop owns
     # the binding and the user changes it in its shortcut settings.
     hotkey: str = "F8"
+    # Audio devices: gpu-screen-recorder's default_output/default_input, or a
+    # PipeWire/PulseAudio device name from `--list-audio-devices`.
+    desktop_audio_device: str = DEFAULT_OUTPUT
+    microphone_device: str = DEFAULT_INPUT
+    # The sound played when a clip is saved (or fails to save).
+    sound_enabled: bool = True
+    sound_volume: int = 60  # percent
+    # Command line only (--no-hotkey), never saved.
     use_global_shortcut: bool = True
 
     def validate(self) -> list[str]:
@@ -119,4 +138,102 @@ class Settings:
             problems.append(f"Unknown audio codec {self.audio_codec!r}.")
         if not self.capture:
             problems.append("Capture target can't be empty.")
+        if not 0 <= self.sound_volume <= 100:
+            problems.append(f"Sound volume must be 0-100, not {self.sound_volume}.")
+        if not self.desktop_audio_device or not self.microphone_device:
+            problems.append("Audio device can't be empty.")
         return problems
+
+
+# Fields that change gpu-screen-recorder's command line. Changing one of these
+# restarts the replay buffer.
+RECORDER_FIELDS = (
+    "buffer_seconds", "fps", "quality", "codec", "container", "audio_codec",
+    "desktop_audio", "microphone", "desktop_audio_device", "microphone_device",
+    "show_cursor", "capture", "save_dir",
+)  # fmt: skip
+_NOT_SAVED = {"use_global_shortcut"}
+
+
+def settings_file() -> Path:
+    return config_dir() / "settings.json"
+
+
+def to_json(settings: Settings) -> dict:
+    data = {k: v for k, v in asdict(settings).items() if k not in _NOT_SAVED}
+    data["save_dir"] = str(settings.save_dir)
+    return data
+
+
+def from_json(data: dict, base: Settings | None = None) -> tuple[Settings, list[str]]:
+    """Settings from a JSON object, plus a list of the keys that were ignored."""
+    settings = base or Settings()
+    ignored = []
+    types = {f.name: f.type for f in fields(Settings)}
+    for key, value in data.items():
+        if key not in types or key in _NOT_SAVED:
+            ignored.append(key)
+            continue
+        if key == "save_dir":
+            if not isinstance(value, str) or not value:
+                ignored.append(key)
+                continue
+            value = Path(value).expanduser()
+        elif isinstance(getattr(settings, key), bool):
+            if not isinstance(value, bool):
+                ignored.append(key)
+                continue
+        elif isinstance(getattr(settings, key), int):
+            if isinstance(value, bool) or not isinstance(value, int):
+                ignored.append(key)
+                continue
+        elif isinstance(getattr(settings, key), str) and not isinstance(value, str):
+            ignored.append(key)
+            continue
+        candidate = replace(settings, **{key: value})
+        if len(candidate.validate()) > len(settings.validate()):
+            ignored.append(key)
+            continue
+        settings = candidate
+    return settings, ignored
+
+
+def load_settings(path: Path | None = None) -> Settings:
+    path = path or settings_file()
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return Settings()
+    except OSError as e:
+        log.warning("Couldn't read %s (%s); using the defaults.", path, e.strerror or e)
+        return Settings()
+    try:
+        data = json.loads(text)
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as e:
+        log.warning("%s isn't valid settings (%s); using the defaults.", path, e)
+        return Settings()
+    settings, ignored = from_json(data)
+    if ignored:
+        log.warning("Ignored invalid settings in %s: %s", path, ", ".join(sorted(ignored)))
+    return settings
+
+
+def save_settings(settings: Settings, path: Path | None = None) -> None:
+    """Write the settings atomically. Raises OSError."""
+    path = path or settings_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".settings-", suffix=".json", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(to_json(settings), f, indent=2, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def recorder_changed(old: Settings, new: Settings) -> bool:
+    return any(getattr(old, f) != getattr(new, f) for f in RECORDER_FIELDS)

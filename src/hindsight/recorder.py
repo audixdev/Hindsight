@@ -19,7 +19,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 from hindsight import gsr
-from hindsight.settings import Settings, config_dir, runtime_dir
+from hindsight.settings import Settings, config_dir, recorder_changed, runtime_dir
 
 log = logging.getLogger(__name__)
 
@@ -184,6 +184,7 @@ class Recorder(QObject):
         self._stderr_tail: deque[str] = deque(maxlen=20)
         self._save_started = 0.0
         self._running_since = 0.0
+        self._restart_after_save = False
 
         self._save_timer = QTimer(self, singleShot=True, interval=save_timeout_ms)
         self._save_timer.timeout.connect(self._on_save_timeout)
@@ -269,6 +270,31 @@ class Recorder(QObject):
         if target == "portal":
             log.info("Using the desktop portal. Pick a screen in the dialog if one opens.")
 
+    def apply(self, settings: Settings) -> bool:
+        """Use new settings. Restarts the buffer if they change the recording
+        (what's in the buffer is lost); waits for a save in progress first.
+        Returns True if a restart happened or is pending."""
+        old, self.settings = self.settings, settings
+        if not recorder_changed(old, settings):
+            return False
+        if self._state == State.SAVING:
+            self._restart_after_save = True
+            return True
+        if self._state == State.STOPPED and self._process is None and not self._error:
+            return False  # not started yet; start() will use the new settings
+        log.info("Settings changed; restarting the replay buffer.")
+        self.stop()
+        self.start()
+        return True
+
+    def _maybe_restart_after_save(self) -> None:
+        # If the recorder died mid-save, wait until the crash restart is up.
+        if self._restart_after_save and self._process is not None:
+            self._restart_after_save = False
+            log.info("Settings changed; restarting the replay buffer.")
+            self.stop()
+            self.start()
+
     def save(self) -> str | None:
         """Ask the recorder to save the buffer. Returns an error message, or None if started."""
         if self._state == State.SAVING:
@@ -336,6 +362,8 @@ class Recorder(QObject):
         self._set_state(State.RUNNING)
         self._stable_timer.start()
         log.info("Replay buffer running (%d s).", self.settings.buffer_seconds)
+        if self._restart_after_save:
+            QTimer.singleShot(0, self._maybe_restart_after_save)
 
     def _on_process_error(self, error: QProcess.ProcessError) -> None:
         if error == QProcess.ProcessError.FailedToStart and not self._stopping:
@@ -429,6 +457,7 @@ class Recorder(QObject):
         self._set_state(State.RUNNING)
         log.info("Clip saved: %s", path)
         self.clipSaved.emit(path)
+        self._maybe_restart_after_save()
 
     def _finish_save_failed(self, message: str) -> None:
         self._save_timer.stop()
@@ -439,6 +468,7 @@ class Recorder(QObject):
             self._set_state(State.RUNNING)
         log.error("%s", message)
         self.saveFailed.emit(message.strip())
+        self._maybe_restart_after_save()
 
     # ---- helpers ----
 

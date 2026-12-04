@@ -62,7 +62,9 @@ def main(argv: list[str] | None = None) -> int:
     _setup_logging(args.verbose)
     if args.command == "save":
         return _save()
-    from hindsight.app import run
-    from hindsight.settings import Settings
+    from dataclasses import replace
 
-    return run(Settings(use_global_shortcut=not args.no_hotkey))
+    from hindsight.app import run
+    from hindsight.settings import load_settings
+
+    return run(replace(load_settings(), use_global_shortcut=not args.no_hotkey))

@@ -15,6 +15,7 @@ from PySide6.QtCore import (
     Property,
     QAbstractListModel,
     QByteArray,
+    QMetaObject,
     QModelIndex,
     QObject,
     Qt,
@@ -193,6 +194,7 @@ class LibraryController(QObject):
     """What QML calls. Slots return "" on success or a user-facing error."""
 
     statusChanged = Signal()
+    folderChanged = Signal()
     clipRemoved = Signal(int)
     exportChanged = Signal()
     # kind ("trim"/"share"), path, file URL, size text; for a trim also the new clip's id
@@ -242,7 +244,7 @@ class LibraryController(QObject):
     def bufferSeconds(self) -> int:  # noqa: N802
         return self._buffer_seconds
 
-    @Property(str, constant=True)
+    @Property(str, notify=folderChanged)
     def clipsFolder(self) -> str:  # noqa: N802
         home = Path.home()
         folder = self.library.clips_dir
@@ -257,6 +259,13 @@ class LibraryController(QObject):
         for clip in clips:
             if clip.duration is None or clip.thumbnail is None or not clip.thumbnail.is_file():
                 self.worker.add(clip.id, clip.path)
+
+    def set_clips_dir(self, folder: Path) -> None:
+        """Point the library at another clips folder (Settings)."""
+        self.library.clips_dir = folder
+        self.library.rename_replays()
+        self.folderChanged.emit()
+        self.refresh()
 
     def add_saved_clip(self, path: Path) -> None:
         clip = self.library.add(path)
@@ -471,9 +480,15 @@ def load_theme() -> dict:
 class LibraryWindow(QObject):
     """Creates the QML window the first time it's shown, then reuses it."""
 
-    def __init__(self, controller: LibraryController, parent: QObject | None = None) -> None:
+    def __init__(self, controller: LibraryController, settings=None, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.controller = controller
+        if settings is None:  # a window without a running app (tests)
+            from hindsight.settings import Settings
+            from hindsight.settingsui import SettingsController
+
+            settings = SettingsController(Settings(), apply=lambda _s: "", parent=self)
+        self.settings = settings
         self._engine: QQmlApplicationEngine | None = None
         self.errors: list[str] = []
 
@@ -493,6 +508,7 @@ class LibraryWindow(QObject):
         ctx.setContextProperty("theme", load_theme())
         ctx.setContextProperty("library", self.controller)
         ctx.setContextProperty("clips", self.controller.model)
+        ctx.setContextProperty("settings", self.settings)
         engine.load(QUrl.fromLocalFile(str(QML_DIR / "Library.qml")))
         self._engine = engine
         if self.window is None:
@@ -500,11 +516,13 @@ class LibraryWindow(QObject):
             return False
         return True
 
-    def show(self) -> None:
+    def show(self, page: str = "library") -> None:
         if not self.load():
             return
         self.controller.refresh()
         window = self.window
+        if page == "settings":
+            QMetaObject.invokeMethod(window, "openSettings")
         window.show()
         window.raise_()
         window.requestActivate()

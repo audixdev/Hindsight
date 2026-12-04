@@ -12,7 +12,8 @@ ApplicationWindow {
     minimumWidth: 640
     minimumHeight: 480
     visible: false
-    title: currentClip >= 0 && player.clip.title ? player.clip.title + " – Hindsight" : "Hindsight"
+    title: showSettings ? "Settings – Hindsight"
+         : currentClip >= 0 && player.clip.title ? player.clip.title + " – Hindsight" : "Hindsight"
     color: theme.bg
     font.family: "Inter"
     font.pixelSize: 14
@@ -35,16 +36,25 @@ ApplicationWindow {
     }
 
     property int currentClip: -1
+    property bool showSettings: false
     property var actionClip: ({})   // the clip a menu or dialog acts on
 
     function openClip(id) {
+        showSettings = false
         currentClip = id
         player.open(library.clip(id))
     }
     function closePlayer() {
         player.stop()
         currentClip = -1
+        showSettings = false
         grid.forceActiveFocus()
+    }
+    function openSettings() {
+        player.stop()
+        currentClip = -1
+        showSettings = true
+        settingsPage.forceActiveFocus()
     }
     function askRename(id) {
         actionClip = library.clip(id)
@@ -120,12 +130,19 @@ ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.text: library.clipsFolder
             }
+            HButton {
+                iconName: "settings"
+                onClicked: win.showSettings ? win.closePlayer() : win.openSettings()
+                Accessible.name: "Settings"
+                ToolTip.visible: hovered
+                ToolTip.text: "Settings"
+            }
         }
     }
 
     StackLayout {
         anchors.fill: parent
-        currentIndex: win.currentClip < 0 ? 0 : 1
+        currentIndex: win.showSettings ? 2 : win.currentClip < 0 ? 0 : 1
 
         Item {
             // Empty library
@@ -194,6 +211,11 @@ ApplicationWindow {
             onRenameRequested: win.askRename(player.clip.clipId)
             onDeleteRequested: win.askDelete(player.clip.clipId)
             onShareRequested: (startMs, endMs) => win.askShare(player.clip.clipId, startMs, endMs)
+        }
+
+        SettingsPage {
+            id: settingsPage
+            onBack: win.closePlayer()
         }
     }
 

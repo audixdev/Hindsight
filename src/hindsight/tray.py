@@ -72,6 +72,7 @@ def render_icon(svg: str, color: str) -> QIcon:
 class Tray(QObject):
     saveRequested = Signal()
     libraryRequested = Signal()
+    settingsRequested = Signal()
     retryRequested = Signal()
     openFolderRequested = Signal()
     quitRequested = Signal()
@@ -89,6 +90,7 @@ class Tray(QObject):
         self._save = self._add("Save clip", self.saveRequested)
         self._retry = self._add("Retry", self.retryRequested)
         self._add("Open clips folder", self.openFolderRequested)
+        self._add("Settings…", self.settingsRequested)
         self._menu.addSeparator()
         self._add("Quit Hindsight", self.quitRequested)
 

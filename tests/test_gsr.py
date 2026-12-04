@@ -197,3 +197,29 @@ def test_rename_replay(tmp_path):
     assert gsr.rename_replay(tmp_path / "Ace.mp4") == tmp_path / "Ace.mp4"  # left alone
     gone = tmp_path / "Replay_2026-12-03_20-30-00.mp4"
     assert gsr.rename_replay(gone) == gone  # rename failed: keep the path we have
+
+
+# Real `--list-audio-devices` output from the dev laptop.
+AUDIO_DEVICES = """default_output|Default output
+default_input|Default input
+alsa_output.pci-0000_06_00.6.HiFi__Headphones__sink.monitor|Monitor of Ryzen HD Audio Controller Headphones
+alsa_input.pci-0000_06_00.6.HiFi__Mic2__source|Ryzen HD Audio Controller Stereo Microphone
+alsa_input.pci-0000_06_00.6.HiFi__Mic1__source|Ryzen HD Audio Controller Digital Microphone
+"""
+
+
+def test_parse_audio_devices():
+    outputs, inputs = gsr.parse_audio_devices(AUDIO_DEVICES)
+    assert [d.name for d in outputs] == [
+        "default_output",
+        "alsa_output.pci-0000_06_00.6.HiFi__Headphones__sink.monitor",
+    ]
+    assert [d.name for d in inputs][0] == "default_input" and len(inputs) == 3
+    assert inputs[1].label == "Ryzen HD Audio Controller Stereo Microphone"
+
+
+def test_audio_args_with_devices():
+    s = settings(microphone=True, desktop_audio_device="alsa_output.x.monitor", microphone_device="alsa_input.y")
+    assert gsr.audio_args(s)[:2] == ["-a", "device:alsa_output.x.monitor|device:alsa_input.y"]
+    assert gsr.audio_source("default_input") == "default_input"
+    assert gsr.audio_source("app:firefox") == "app:firefox"

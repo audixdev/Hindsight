@@ -124,12 +124,45 @@ def choose_capture_target(requested: str, options: CaptureOptions) -> str:
     return requested
 
 
+def audio_source(device: str) -> str:
+    """A device setting as an -a value: defaults as they are, others as device:<name>."""
+    if device in ("default_output", "default_input") or ":" in device:
+        return device
+    return f"device:{device}"
+
+
+@dataclass(frozen=True)
+class AudioDevice:
+    name: str
+    label: str
+
+
+def parse_audio_devices(text: str) -> tuple[list[AudioDevice], list[AudioDevice]]:
+    """Split `--list-audio-devices` into (outputs, inputs).
+
+    Lines are `name|description`. Outputs are monitor sources (`….monitor`)
+    and default_output; everything else is an input.
+    """
+    outputs, inputs = [], []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or "|" not in line or line.startswith("gsr "):
+            continue
+        name, label = line.split("|", 1)
+        device = AudioDevice(name, label or name)
+        if name == "default_output" or name.endswith(".monitor"):
+            outputs.append(device)
+        else:
+            inputs.append(device)
+    return outputs, inputs
+
+
 def audio_args(settings: Settings) -> list[str]:
     sources = []
     if settings.desktop_audio:
-        sources.append("default_output")
+        sources.append(audio_source(settings.desktop_audio_device))
     if settings.microphone:
-        sources.append("default_input")
+        sources.append(audio_source(settings.microphone_device))
     if not sources:
         return []
     # One merged track: shareable copies and most players expect one track.

@@ -30,7 +30,9 @@ from hindsight.service import (
     DBusService,
     publish,
 )
-from hindsight.settings import Settings, cache_dir, data_dir
+from hindsight.settings import Settings, cache_dir, data_dir, load_settings, save_settings
+from hindsight.settingsui import SettingsController, writable_folder_problem
+from hindsight.sounds import SaveSounds
 from hindsight.tray import Tray, tray_view
 
 log = logging.getLogger(__name__)
@@ -89,6 +91,10 @@ class HindsightApp(QObject):
             icon = ""
         self.notifier = notify.Notifier(app_icon=icon, parent=self)
         self.desktop_bus = AsyncBus(parent=self)  # file manager calls
+        self.sounds = SaveSounds(enabled=settings.sound_enabled, volume=settings.sound_volume, parent=self)
+        self.settings_controller = SettingsController(
+            settings, self.apply_settings, preview_sound=self.sounds.preview, parent=self
+        )
 
         # Clip library
         self.library: Library | None = None
@@ -103,7 +109,7 @@ class HindsightApp(QObject):
             worker = MediaWorker(cache_dir() / "thumbnails", parent=self)
             self.library_controller = LibraryController(self.library, worker, parent=self)
             self.library_controller.show_in_folder = lambda path: show_in_file_manager(self.desktop_bus, path)
-            self.library_window = LibraryWindow(self.library_controller, parent=self)
+            self.library_window = LibraryWindow(self.library_controller, self.settings_controller, parent=self)
 
         self.tray: Tray | None = Tray(parent=self) if Tray.available() else None
         self._flash_timer = QTimer(self, singleShot=True, interval=SAVED_FLASH_MS)
@@ -111,13 +117,17 @@ class HindsightApp(QObject):
 
         r = self.recorder
         r.stateChanged.connect(lambda _s: self.refresh())
+        # The sound first: it's the instant "got it". play() doesn't wait for anything.
+        r.clipSaved.connect(lambda _path: self.sounds.saved())
         r.clipSaved.connect(self._on_clip_saved)
+        r.saveFailed.connect(lambda _msg: self.sounds.failed())
         r.saveFailed.connect(lambda msg: self.notifier.show(notify.save_failed(msg)))
         r.fatalError.connect(self._on_fatal)
 
         if self.tray is not None:
             self.tray.saveRequested.connect(self.save)
             self.tray.libraryRequested.connect(self.show_library)
+            self.tray.settingsRequested.connect(self.show_settings)
             self.tray.retryRequested.connect(self.retry)
             self.tray.openFolderRequested.connect(self.open_folder)
             self.tray.quitRequested.connect(lambda: self.quit(0))
@@ -180,7 +190,36 @@ class HindsightApp(QObject):
         if error:
             log.warning("Couldn't save: %s", error)
             if error != "Already saving a clip.":
+                self.sounds.failed()
                 self.notifier.show(notify.save_failed(error))
+
+    def apply_settings(self, new: Settings) -> str:
+        """Save and apply settings from the Settings page. Returns an error message or ""."""
+        problems = new.validate()
+        if problems:
+            return problems[0]
+        if new.save_dir != self.settings.save_dir:
+            problem = writable_folder_problem(new.save_dir)
+            if problem:
+                return problem
+        try:
+            save_settings(new)
+        except OSError as e:
+            return f"Couldn't save the settings: {e.strerror or e}"
+        old, self.settings = self.settings, new
+        self.settings_controller.set_settings(new)
+        self.sounds.configure(new.sound_enabled, new.sound_volume)
+        self.recorder.apply(new)  # restarts the buffer if needed; the page says so
+        if new.save_dir != old.save_dir and self.library_controller is not None:
+            self.library_controller.set_clips_dir(new.save_dir)
+        self.refresh()
+        return ""
+
+    def show_settings(self) -> None:
+        if self.library_window is None:
+            self.notifier.show(notify.Notification("Settings aren't available", "See Hindsight's log for why."))
+            return
+        self.library_window.show("settings")
 
     def retry(self) -> None:
         log.info("Retrying the replay buffer.")
@@ -253,6 +292,7 @@ class HindsightApp(QObject):
         level, message = hotkey_message(triggers, self.settings.hotkey)
         log.log(level, "%s", message)
         self.hotkey_text = triggers.get(SAVE_SHORTCUT, "")
+        self.settings_controller.set_hotkey(self.hotkey_text)
         if self.tray is not None:
             self.tray.set_hotkey_label(self.hotkey_text)
         self.refresh()
@@ -265,7 +305,7 @@ class HindsightApp(QObject):
 
 
 def run(settings: Settings | None = None) -> int:
-    settings = settings or Settings()
+    settings = settings or load_settings()
     # Before any portal call: the portal reads our app ID from the systemd scope.
     ensure_own_scope(APP_ID)
 
