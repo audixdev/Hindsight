@@ -54,12 +54,12 @@ def test_newest_clip_since(tmp_path):
 def make_recorder(qapp, tmp_path, fake_gsr):
     made = []
 
-    def make(mode="ok", capture="portal", policy=None, **kw):
+    def make(mode="ok", capture="portal", policy=None, binary=None, **kw):
         os.environ["FAKE_GSR_MODE"] = mode
         os.environ["FAKE_GSR_CAPTURE"] = capture
         r = Recorder(
             Settings(save_dir=tmp_path / "clips"),
-            binary=str(fake_gsr),
+            binary=binary or str(fake_gsr),
             hook_dir=tmp_path / "run",
             portal_token=tmp_path / "cfg" / "token",
             restart_policy=policy,
@@ -266,3 +266,27 @@ def test_apply_before_start(make_recorder):
     r = make_recorder()
     assert not r.apply(replace(r.settings, buffer_seconds=60))
     assert r.settings.buffer_seconds == 60
+
+
+def test_save_reaches_a_recorder_started_by_a_wrapper(make_recorder, wait_until, fake_gsr):
+    """Like `flatpak run`: the process we start isn't the recorder itself, and
+    the wrapper would die from SIGUSR1. The signal must reach the child."""
+    wrapper = ["sh", "-c", '"$0" "$@"; exit $?', str(fake_gsr)]
+    r = make_recorder(binary=wrapper)
+    saved = collect(r.clipSaved)
+    r.start()
+    assert wait_until(lambda: r.state == State.RUNNING)
+    time.sleep(0.5)
+    assert gsr_pid_differs(r)
+    assert r.save() is None
+    assert wait_until(lambda: saved)
+    assert r.state == State.RUNNING  # the wrapper survived
+    r.stop()
+    assert r.state == State.STOPPED
+
+
+def gsr_pid_differs(r):
+    from hindsight import gsr
+
+    root = r._process.processId()
+    return gsr.recorder_pid(root) != root

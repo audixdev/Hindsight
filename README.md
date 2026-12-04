@@ -50,28 +50,39 @@ You only know a moment was worth saving after it happens. Tools like [Medal](htt
 
 ## Install
 
-> Not available yet. These are the planned install routes.
-
 ### NixOS (flake)
 
 ```nix
 # flake.nix
 inputs.hindsight.url = "github:audixdev/Hindsight";
 
-# configuration.nix
-programs.gpu-screen-recorder.enable = true;
-environment.systemPackages = [ inputs.hindsight.packages.${pkgs.system}.default ];
+# configuration.nix (with `inputs` passed to your modules)
+imports = [ inputs.hindsight.nixosModules.default ];
+programs.hindsight.enable = true;
 ```
+
+The module installs Hindsight and turns on `programs.gpu-screen-recorder`, which Hindsight needs to record your monitors directly. Hindsight then shows up in your app launcher.
 
 ### Debian / Ubuntu
 
-Download the `.deb` from [Releases](https://github.com/audixdev/Hindsight/releases), then:
+Hindsight needs GPU Screen Recorder:
+
+- **Debian 14 (testing), Debian unstable and newer Ubuntu:** `sudo apt install gpu-screen-recorder-cli`
+- **Debian 13 and Ubuntu 26.04:** these don't package it. Install the GPU Screen Recorder app from Flathub instead, and Hindsight uses it:
+
+  ```sh
+  flatpak install flathub com.dec05eba.gpu_screen_recorder
+  ```
+
+  The first time it records a monitor directly, it may ask for your password once.
+
+Then install Hindsight's `.deb`:
 
 ```sh
 sudo apt install ./hindsight_*.deb
 ```
 
-gpu-screen-recorder isn't in Debian's own repositories, so you'll need to install it separately. The release notes will link to instructions.
+The `.deb` is attached to each [release](https://github.com/audixdev/Hindsight/releases). Until the first one is out, build it yourself (see below).
 
 ## Usage
 
@@ -106,6 +117,9 @@ sudo apt install python3-pyside6.qtquick python3-pyside6.qtwidgets python3-pysid
 # plus gpu-screen-recorder, see above
 PYTHONPATH=src python3 -m pytest
 PYTHONPATH=src python3 -m hindsight
+
+# Build the .deb (needs dpkg-deb; on NixOS: nix shell nixpkgs#dpkg)
+packaging/debian/build-deb.sh          # writes dist/hindsight_<version>-1_all.deb
 ```
 
 ### What works so far
@@ -146,7 +160,7 @@ On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-
 - [x] **Milestone 4: clip library.** Browse, play, rename and delete clips (QML + SQLite)
 - [x] **Milestone 5: trim and share.** Frame-accurate trims, and shareable copies (Discord under 10 MB, 720p, 1080p)
 - [x] **Milestone 6: settings.** Buffer length, quality, audio sources, save folder, hotkey, and a save sound
-- [ ] NixOS flake and Debian package
+- [x] **Milestone 7: packaging.** NixOS package and module, and a `.deb` for Debian and Ubuntu
 - [ ] Per-game folders and auto-detected game names
 
 ## Contributing

@@ -6,6 +6,8 @@
   ffmpeg,
   gpu-screen-recorder,
   pipewire,
+  desktop-file-utils,
+  appstream,
 }:
 
 let
@@ -59,6 +61,13 @@ python3Packages.buildPythonApplication {
   postInstall = ''
     mkdir -p $out/share/hindsight/brand
     cp -r assets/brand/{svg,png,fonts,sounds,tokens.json} $out/share/hindsight/brand/
+
+    # Desktop integration: launcher, icon, software-centre metadata
+    install -Dm644 data/io.github.audixdev.Hindsight.desktop -t $out/share/applications
+    install -Dm644 data/io.github.audixdev.Hindsight.metainfo.xml -t $out/share/metainfo
+    mkdir -p $out/share/icons
+    cp -r assets/brand/png/app-icon/hicolor $out/share/icons/
+    install -Dm644 assets/brand/svg/app-icon/hindsight.svg $out/share/icons/hicolor/scalable/apps/hindsight.svg
   '';
 
   # dbus-daemon for the private test buses, ffmpeg for the thumbnail tests.
@@ -66,6 +75,8 @@ python3Packages.buildPythonApplication {
     python3Packages.pytestCheckHook
     dbus
     ffmpeg
+    desktop-file-utils
+    appstream
   ];
   preCheck = ''
     export HOME=$TMPDIR
@@ -73,6 +84,11 @@ python3Packages.buildPythonApplication {
     export QML2_IMPORT_PATH=${lib.makeSearchPath "lib/qt-6/qml" qtModules}
   '';
   pythonImportsCheck = [ "hindsight" ];
+
+  postCheck = ''
+    desktop-file-validate data/io.github.audixdev.Hindsight.desktop
+    appstreamcli validate --no-net --pedantic data/io.github.audixdev.Hindsight.metainfo.xml
+  '';
 
   meta = {
     description = "Instant replay clipping for Linux";

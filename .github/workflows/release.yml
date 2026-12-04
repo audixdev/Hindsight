@@ -1,0 +1,214 @@
+# Make a release: run it by hand from the Actions tab ("Run workflow").
+#
+# 1. Works out the version: the one you type, or else pyproject.toml's version
+#    (first release) or the last release with the patch number bumped.
+#    If nothing was committed since the last release, it stops there.
+# 2. NixOS: builds the Nix package (which runs the tests) and the flake checks,
+#    including the NixOS module.
+# 3. Debian: builds the .deb, installs it in a Debian 13 container and runs the
+#    test suite against the installed package.
+# 4. Creates a DRAFT release for vX.Y.Z with the .deb and the list of changes
+#    since the last release. Edit it, add files, then press Publish: that's
+#    when GitHub creates the vX.Y.Z tag (on the commit this run built).
+#    While a draft for a version is waiting, running again stops instead of
+#    making a second one; publish or delete the draft first.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, like 0.2.0 (empty: bump the patch number of the last release)"
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark as a pre-release (you can also change this on the draft)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Work out the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+      skip: ${{ steps.version.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # all tags and history
+
+      - id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          set -eu
+          base=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n1)
+          previous=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n1)
+
+          if [ -n "$previous" ] && [ "$(git rev-list --count "$previous..HEAD")" = 0 ]; then
+            echo "Nothing new since $previous, so no release." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ -n "$REQUESTED" ]; then
+            version=${REQUESTED#v}
+          elif [ -z "$previous" ]; then
+            version=$base
+          else
+            last=${previous#v}
+            newest=$(printf '%s\n%s\n' "$base" "$last" | sort -V | tail -n1)
+            if [ "$newest" != "$last" ]; then
+              version=$base # pyproject.toml was bumped past the last release
+            else
+              version="${last%.*}.$(( ${last##*.} + 1 ))"
+            fi
+          fi
+
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::'$version' isn't a version like 1.2.3"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::v$version is already released. Pick a higher version."
+            exit 1
+          fi
+
+          echo "Releasing **v$version** (previous: ${previous:-none})." | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "version=$version"
+            echo "previous=$previous"
+            echo "skip=false"
+          } >> "$GITHUB_OUTPUT"
+
+  nixos:
+    name: NixOS build and checks
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build the package (runs the tests)
+        run: nix build .#hindsight -L
+      - name: Flake checks (package and NixOS module)
+        run: nix flake check -L
+
+  debian:
+    name: Debian package
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the .deb
+        env:
+          HINDSIGHT_VERSION: ${{ needs.prepare.outputs.version }}
+        run: packaging/debian/build-deb.sh dist
+
+      - name: Install it on Debian 13 and run the tests against it
+        run: |
+          docker run --rm -v "$PWD:/src:ro" debian:trixie sh -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends /src/dist/hindsight_*_all.deb \
+              python3-pytest dbus-daemon >/dev/null
+            hindsight --version
+            mkdir /work && cp -r /src/tests /src/assets /src/data /work/
+            printf "[pytest]\ntestpaths = tests\n" > /work/pytest.ini
+            cd /work && useradd -m tester && chown -R tester /work
+            su tester -c "python3 -m pytest -q -p no:cacheprovider"
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: [prepare, nixos, debian]
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb
+          path: dist
+
+      - name: Write the release notes
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          range=${PREVIOUS:+$PREVIOUS..}HEAD
+          {
+            echo "## What's new"
+            echo
+            git log --no-merges --reverse --format='- %s' "$range"
+            echo
+            echo "## Install"
+            echo
+            echo "**NixOS** (flake):"
+            echo
+            echo '```nix'
+            echo "inputs.hindsight.url = \"github:$REPO/v$VERSION\";"
+            echo "# configuration.nix"
+            echo "imports = [ inputs.hindsight.nixosModules.default ];"
+            echo "programs.hindsight.enable = true;"
+            echo '```'
+            echo
+            echo "**Debian / Ubuntu**: download \`hindsight_${VERSION}-1_all.deb\` below, then:"
+            echo
+            echo '```sh'
+            echo "sudo apt install ./hindsight_${VERSION}-1_all.deb"
+            echo '```'
+            echo
+            echo "Hindsight records with GPU Screen Recorder: \`sudo apt install gpu-screen-recorder-cli\` where your release has it, or on Debian 13 and Ubuntu 26.04 \`flatpak install flathub com.dec05eba.gpu_screen_recorder\`."
+            if [ -n "$PREVIOUS" ]; then
+              echo
+              echo "**Full changes**: https://github.com/$REPO/compare/$PREVIOUS...v$VERSION"
+            fi
+          } > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -eu
+          # A draft has no tag yet, so the version check above can't see it.
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::A release or draft for v$VERSION already exists. Publish or delete it, then run this again."
+            exit 1
+          fi
+          flags=""
+          [ "$PRERELEASE" = "true" ] && flags="--prerelease"
+          url=$(gh release create "v$VERSION" dist/*.deb \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "Hindsight $VERSION" \
+            --notes-file notes.md \
+            $flags)
+          echo "Draft ready to edit and publish: $url" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import subprocess
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,8 +37,78 @@ class CaptureError(Exception):
     """No usable capture target."""
 
 
+FLATPAK_APP = "com.dec05eba.gpu_screen_recorder"
+FLATPAK_PREFIX = ["flatpak", "run", f"--command={BINARY}", FLATPAK_APP]
+
+
 def find_binary() -> str | None:
     return shutil.which(BINARY)
+
+
+@dataclass(frozen=True)
+class RecorderCommand:
+    """How to run gpu-screen-recorder: a native binary, or the Flathub app."""
+
+    prefix: list[str]
+    flatpak: bool = False
+
+
+def find_recorder(which=shutil.which, run=subprocess.run) -> RecorderCommand | None:
+    """The native gpu-screen-recorder if it's installed, else the Flathub app.
+
+    Debian 13 doesn't package gpu-screen-recorder (Debian 14 and newer Ubuntu
+    do, as gpu-screen-recorder-cli), so there the Flathub app is the way in.
+    """
+    native = which(BINARY)
+    if native:
+        return RecorderCommand([native])
+    flatpak = which("flatpak")
+    if flatpak:
+        try:
+            found = run([flatpak, "info", FLATPAK_APP], capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            found = False
+        if found:
+            return RecorderCommand([flatpak, *FLATPAK_PREFIX[1:]], flatpak=True)
+    return None
+
+
+def recorder_pid(root_pid: int, proc: Path = Path("/proc")) -> int:
+    """The gpu-screen-recorder process to signal, starting from the process we started.
+
+    Natively that's the same process. With the Flathub app we start
+    `flatpak run`, and the recorder is a descendant inside the sandbox (still
+    visible in the host's /proc). Falls back to root_pid.
+    """
+
+    def comm(pid: int) -> str:
+        try:
+            return (proc / str(pid) / "comm").read_text().strip()
+        except OSError:
+            return ""
+
+    if comm(root_pid).startswith("gpu-screen-reco"):  # comm is cut at 15 characters
+        return root_pid
+    children: dict[int, list[int]] = {}
+    try:
+        entries = [e for e in proc.iterdir() if e.name.isdigit()]
+    except OSError:
+        return root_pid
+    for entry in entries:
+        try:
+            stat = (entry / "stat").read_text()
+        except OSError:
+            continue
+        # "pid (comm) state ppid ...": comm may contain spaces, so split after ')'
+        ppid = int(stat.rsplit(")", 1)[1].split()[1])
+        children.setdefault(ppid, []).append(int(entry.name))
+    queue = list(children.get(root_pid, []))
+    while queue:
+        pid = queue.pop(0)
+        if comm(pid).startswith("gpu-screen-reco"):
+            return pid
+        queue += children.get(pid, [])
+    return root_pid
 
 
 @dataclass(frozen=True)
@@ -174,10 +245,11 @@ def build_command(
     capture_target: str,
     save_hook: Path,
     portal_token: Path,
-    binary: str = BINARY,
+    binary: str | list[str] = BINARY,
 ) -> list[str]:
+    prefix = [binary] if isinstance(binary, str) else list(binary)
     cmd = [
-        binary,
+        *prefix,
         "-w", capture_target,
         "-c", settings.container,
         "-k", settings.codec,

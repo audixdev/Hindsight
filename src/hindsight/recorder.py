@@ -19,7 +19,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 from hindsight import gsr
-from hindsight.settings import Settings, config_dir, recorder_changed, runtime_dir
+from hindsight.settings import Settings, config_dir, data_dir, recorder_changed, runtime_dir
 
 log = logging.getLogger(__name__)
 
@@ -127,11 +127,11 @@ def stop_stale_recorders(hook: Path, timeout: float = 3.0) -> None:
                 pass
 
 
-def recorder_info(binary: str) -> str:
+def recorder_info(binary: str | list[str]) -> str:
     """`gpu-screen-recorder --info`: GPU, codecs and capture options."""
     try:
         result = subprocess.run(
-            [binary, "--info"],
+            [*([binary] if isinstance(binary, str) else binary), "--info"],
             capture_output=True,
             text=True,
             timeout=15,
@@ -224,12 +224,18 @@ class Recorder(QObject):
         self._stopping = False
         self._error = ""
         self._policy.reset()
-        binary = self._binary or gsr.find_binary()
-        if not binary:
+        if self._binary:
+            found = gsr.RecorderCommand([self._binary] if isinstance(self._binary, str) else list(self._binary))
+        else:
+            found = gsr.find_recorder()
+        if found is None:
             return self._fail(
-                "Can't start the buffer: gpu-screen-recorder isn't installed. "
-                "Install it, then press Retry."
+                "Can't start the buffer: gpu-screen-recorder isn't installed. Install "
+                "gpu-screen-recorder-cli, or GPU Screen Recorder from Flathub, then press Retry."
             )
+        binary = found.prefix
+        if found.flatpak:
+            log.info("Using GPU Screen Recorder from Flathub.")
         problems = self.settings.validate()
         if problems:
             return self._fail("Invalid settings: " + " ".join(problems))
@@ -247,7 +253,9 @@ class Recorder(QObject):
         except gsr.CaptureError as e:
             return self._fail(str(e))
         try:
-            hook = gsr.write_save_hook(self._hook_dir)
+            # The Flathub app can't see /run/user/…, but it can see the home folder.
+            hook_dir = data_dir() / "run" if found.flatpak and self._hook_dir == runtime_dir() else self._hook_dir
+            hook = gsr.write_save_hook(hook_dir)
             self._portal_token.parent.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             return self._fail(f"Can't write Hindsight's runtime files: {e.strerror or e}")
@@ -306,7 +314,7 @@ class Recorder(QObject):
         problem = disk_space_problem(self.settings.save_dir, required_free_bytes(self.settings))
         if problem:
             return problem
-        pid = self._process.processId()
+        pid = gsr.recorder_pid(self._process.processId())
         try:
             os.kill(pid, signal.SIGUSR1)
         except OSError as e:
@@ -325,7 +333,7 @@ class Recorder(QObject):
         if proc is not None and proc.state() != QProcess.ProcessState.NotRunning:
             # SIGINT stops gpu-screen-recorder without saving in replay mode.
             try:
-                os.kill(proc.processId(), signal.SIGINT)
+                os.kill(gsr.recorder_pid(proc.processId()), signal.SIGINT)
             except OSError:
                 pass
             if not proc.waitForFinished(timeout_ms):

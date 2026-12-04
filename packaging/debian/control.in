@@ -1,0 +1,20 @@
+Package: hindsight
+Version: @VERSION@
+Architecture: all
+Maintainer: @MAINTAINER@
+Installed-Size: @INSTALLED_SIZE@
+Section: video
+Priority: optional
+Homepage: https://github.com/audixdev/Hindsight
+Depends: python3 (>= 3.11), python3-jeepney (>= 0.8), python3-pyside6.qtcore (>= 6.8), python3-pyside6.qtgui (>= 6.8), python3-pyside6.qtwidgets (>= 6.8), python3-pyside6.qtqml (>= 6.8), python3-pyside6.qtquick (>= 6.8), python3-pyside6.qtsvg (>= 6.8), python3-pyside6.qtdbus (>= 6.8), python3-pyside6.qtmultimedia (>= 6.8), qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtqml-workerscript, qml6-module-qtqml-models, qml6-module-qtmultimedia, qt6-svg-plugins, fonts-inter, ffmpeg
+Recommends: gpu-screen-recorder-cli | flatpak, qt6-wayland, xdg-desktop-portal-kde | xdg-desktop-portal-backend
+Description: instant replay clipping for Linux
+ Hindsight keeps the last 30 seconds of your screen in a replay buffer.
+ Press F8 and the moment you just played is saved as a clip, with
+ desktop audio. It has a tray icon, a clip library with playback,
+ frame-accurate trimming, and shareable copies sized for Discord.
+ .
+ Recording is done by GPU Screen Recorder. On Debian 13 it isn't
+ packaged: install the GPU Screen Recorder app from Flathub
+ (com.dec05eba.gpu_screen_recorder) and Hindsight uses it. Newer
+ Debian and Ubuntu releases have the gpu-screen-recorder-cli package.

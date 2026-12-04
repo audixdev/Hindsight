@@ -198,12 +198,13 @@ class SettingsController(QObject):
 
     @Slot()
     def refreshDevices(self) -> None:  # noqa: N802
-        binary = gsr.find_binary()
-        if binary:
-            outputs, inputs = gsr.parse_audio_devices(self._run([binary, "--list-audio-devices"]))
+        found = gsr.find_recorder()
+        if found:
+            binary = found.prefix
+            outputs, inputs = gsr.parse_audio_devices(self._run([*binary, "--list-audio-devices"]))
             self._outputs = [{"value": d.name, "label": d.label} for d in outputs]
             self._inputs = [{"value": d.name, "label": d.label} for d in inputs]
-            options = gsr.parse_capture_options(self._run([binary, "--info"]))
+            options = gsr.parse_capture_options(self._run([*binary, "--info"]))
         else:
             options = gsr.CaptureOptions()
         self._captures = [{"value": "auto", "label": "Automatic"}]

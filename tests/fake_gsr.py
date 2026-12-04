@@ -19,6 +19,14 @@ import sys
 import time
 from pathlib import Path
 
+# Show up in /proc like the real thing (comm is cut at 15 characters).
+try:
+    import ctypes
+
+    ctypes.CDLL(None).prctl(15, b"gpu-screen-reco", 0, 0, 0)  # PR_SET_NAME
+except (OSError, AttributeError):
+    pass
+
 args = sys.argv[1:]
 mode = os.environ.get("FAKE_GSR_MODE", "ok")
 

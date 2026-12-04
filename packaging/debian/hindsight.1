@@ -1,0 +1,57 @@
+.TH HINDSIGHT 1 "December 2026" "Hindsight 0.1.0" "User Commands"
+.SH NAME
+hindsight \- instant replay clipping for Linux
+.SH SYNOPSIS
+.B hindsight
+[\fB\-v\fR] [\fB\-\-no\-hotkey\fR]
+.br
+.B hindsight save
+.br
+.B hindsight \-\-version
+.SH DESCRIPTION
+Hindsight keeps the last stretch of your screen (30 seconds by default) in a
+replay buffer. Press the hotkey (F8 by default) and that stretch is saved as a
+clip in \fI~/Videos/Hindsight/\fR.
+.PP
+Run without a command, \fBhindsight\fR starts the app: the replay buffer, a
+tray icon and the global hotkey. If it's already running, it opens the clip
+library instead.
+.SH COMMANDS
+.TP
+.B save
+Tell the running Hindsight to save the buffer as a clip, and print the clip's
+path. Bind this to a key yourself if your desktop has no global shortcuts
+portal.
+.SH OPTIONS
+.TP
+.BR \-v ", " \-\-verbose
+Also log GPU Screen Recorder's own output.
+.TP
+.B \-\-no\-hotkey
+Don't register a global shortcut.
+.TP
+.B \-\-version
+Print the version and exit.
+.SH FILES
+.TP
+.I ~/.config/hindsight/settings.json
+Settings, as changed on the Settings page.
+.TP
+.I ~/.local/share/hindsight/library.db
+The clip library index.
+.TP
+.I ~/Videos/Hindsight/
+Clips (the folder can be changed in Settings). Shareable copies go to its
+\fIShared\fR subfolder.
+.SH EXIT STATUS
+0 on success, 1 when something failed (the message says what), 2 for a usage
+error.
+.SH NOTES
+Recording is done by GPU Screen Recorder: the \fBgpu\-screen\-recorder\-cli\fR
+package where your distribution has it, otherwise the GPU Screen Recorder app
+from Flathub (\fIcom.dec05eba.gpu_screen_recorder\fR).
+.SH SEE ALSO
+.BR gpu\-screen\-recorder (1),
+.BR ffmpeg (1)
+.PP
+https://github.com/audixdev/Hindsight

@@ -223,3 +223,63 @@ def test_audio_args_with_devices():
     assert gsr.audio_args(s)[:2] == ["-a", "device:alsa_output.x.monitor|device:alsa_input.y"]
     assert gsr.audio_source("default_input") == "default_input"
     assert gsr.audio_source("app:firefox") == "app:firefox"
+
+
+def test_find_recorder_native_first():
+    found = gsr.find_recorder(which=lambda n: f"/usr/bin/{n}", run=None)
+    assert found == gsr.RecorderCommand(["/usr/bin/gpu-screen-recorder"], flatpak=False)
+
+
+def test_find_recorder_flathub():
+    class Done:
+        returncode = 0
+
+    which = lambda n: "/usr/bin/flatpak" if n == "flatpak" else None  # noqa: E731
+    found = gsr.find_recorder(which=which, run=lambda *a, **k: Done())
+    assert found.flatpak
+    assert found.prefix == [
+        "/usr/bin/flatpak", "run", "--command=gpu-screen-recorder", "com.dec05eba.gpu_screen_recorder",
+    ]  # fmt: skip
+
+
+def test_find_recorder_none():
+    class Missing:
+        returncode = 1
+
+    which = lambda n: "/usr/bin/flatpak" if n == "flatpak" else None  # noqa: E731
+    assert gsr.find_recorder(which=which, run=lambda *a, **k: Missing()) is None
+    assert gsr.find_recorder(which=lambda n: None) is None
+
+
+def test_build_command_with_prefix():
+    cmd = gsr.build_command(settings(), "screen", Path("/h"), Path("/t"), binary=["flatpak", "run", "x"])
+    assert cmd[:4] == ["flatpak", "run", "x", "-w"]
+
+
+def make_proc(tmp_path, tree):
+    """tree: {pid: (ppid, comm)} as a fake /proc."""
+    proc = tmp_path / "proc"
+    for pid, (ppid, comm) in tree.items():
+        (proc / str(pid)).mkdir(parents=True)
+        (proc / str(pid) / "comm").write_text(comm + "\n")
+        (proc / str(pid) / "stat").write_text(f"{pid} ({comm}) S {ppid} 1 1 0 -1\n")
+    return proc
+
+
+def test_recorder_pid_native(tmp_path):
+    proc = make_proc(tmp_path, {100: (1, "gpu-screen-reco")})
+    assert gsr.recorder_pid(100, proc) == 100
+
+
+def test_recorder_pid_inside_flatpak(tmp_path):
+    # flatpak run -> bwrap -> bwrap (init) -> gpu-screen-recorder; plus an unrelated process
+    proc = make_proc(tmp_path, {
+        100: (1, "flatpak"), 101: (100, "bwrap"), 102: (101, "bwrap"),
+        103: (102, "gpu-screen-reco"), 200: (1, "gpu-screen-reco"),
+    })  # fmt: skip
+    assert gsr.recorder_pid(100, proc) == 103
+
+
+def test_recorder_pid_falls_back(tmp_path):
+    proc = make_proc(tmp_path, {100: (1, "sh (wrapper)"), 101: (100, "sleep")})
+    assert gsr.recorder_pid(100, proc) == 100

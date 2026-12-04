@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.audixdev.Hindsight</id>
+  <name>Hindsight</name>
+  <summary>Save the play you just made</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.audixdev">
+    <name>audixdev</name>
+  </developer>
+  <description>
+    <p>
+      Hindsight keeps the last 30 seconds of your screen in a replay buffer. Press F8
+      and the moment you just played is saved as a clip, with desktop audio.
+    </p>
+    <ul>
+      <li>Replay buffer recorded on the GPU with GPU Screen Recorder</li>
+      <li>A global hotkey through the desktop portal, and a hindsight save command</li>
+      <li>A clip library with playback, renaming and frame-accurate trimming</li>
+      <li>Shareable copies, including one that fits Discord's 10 MB limit</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.audixdev.Hindsight.desktop</launchable>
+  <url type="homepage">https://github.com/audixdev/Hindsight</url>
+  <url type="bugtracker">https://github.com/audixdev/Hindsight/issues</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+  </categories>
+  <provides>
+    <binary>hindsight</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-04"/>
+  </releases>
+</component>

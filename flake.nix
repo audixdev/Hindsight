@@ -18,10 +18,43 @@
         default = hindsight;
       });
 
+      # NixOS: imports = [ inputs.hindsight.nixosModules.default ];
+      #        programs.hindsight.enable = true;
+      nixosModules.default = import ./nix/module.nix { inherit self; };
+      nixosModules.hindsight = self.nixosModules.default;
+
       # `nix build` runs the pytest suite as part of the package build.
-      checks = forAllSystems (pkgs: {
-        hindsight = self.packages.${pkgs.stdenv.hostPlatform.system}.hindsight;
-      });
+      checks = forAllSystems (
+        pkgs:
+        let
+          system = pkgs.stdenv.hostPlatform.system;
+          # A minimal NixOS with the module on, evaluated (not built).
+          nixos = nixpkgs.lib.nixosSystem {
+            inherit system;
+            modules = [
+              self.nixosModules.default
+              {
+                programs.hindsight.enable = true;
+                boot.loader.grub.enable = false;
+                fileSystems."/" = {
+                  device = "none";
+                  fsType = "tmpfs";
+                };
+                system.stateVersion = "26.05";
+              }
+            ];
+          };
+          cfg = nixos.config;
+        in
+        {
+          hindsight = self.packages.${system}.hindsight;
+          module =
+            assert builtins.elem self.packages.${system}.hindsight cfg.environment.systemPackages;
+            assert cfg.programs.gpu-screen-recorder.enable;
+            assert cfg.security.wrappers ? gsr-kms-server;
+            pkgs.runCommand "hindsight-module-eval" { } "touch $out";
+        }
+      );
 
       devShells = forAllSystems (pkgs: {
         default = let

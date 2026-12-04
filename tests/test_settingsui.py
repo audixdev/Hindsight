@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from hindsight import gsr
 from hindsight.settings import Settings
 from hindsight.settingsui import (
     SettingsController,
@@ -70,7 +71,7 @@ def test_choices_keep_hand_edited_values():
 
 
 def test_devices(ctl, monkeypatch):
-    monkeypatch.setattr("hindsight.gsr.find_binary", lambda: "gpu-screen-recorder")
+    monkeypatch.setattr("hindsight.gsr.find_recorder", lambda: gsr.RecorderCommand(["gpu-screen-recorder"]))
     ctl.refreshDevices()
     assert [o["label"] for o in ctl.outputs] == ["Default output", "Monitor of Ryzen HD Audio Controller Headphones"]
     assert ctl.inputs[0] == {"value": "default_input", "label": "Default microphone"}
@@ -78,7 +79,7 @@ def test_devices(ctl, monkeypatch):
 
 
 def test_unplugged_device_stays_listed(ctl, monkeypatch):
-    monkeypatch.setattr("hindsight.gsr.find_binary", lambda: "gpu-screen-recorder")
+    monkeypatch.setattr("hindsight.gsr.find_recorder", lambda: gsr.RecorderCommand(["gpu-screen-recorder"]))
     ctl.set("microphoneDevice", "alsa_input.usb-headset")
     ctl.refreshDevices()
     assert ctl.inputs[-1] == {"value": "alsa_input.usb-headset", "label": "alsa_input.usb-headset (not connected)"}
@@ -101,4 +102,5 @@ def test_writable_folder_problem(tmp_path):
     assert writable_folder_problem(Path("relative")) == "Pick a full folder path."
     locked = tmp_path / "locked"
     locked.mkdir(mode=0o500)
-    assert "can't write" in writable_folder_problem(locked) or writable_folder_problem(locked) is None  # root ignores modes
+    problem = writable_folder_problem(locked)
+    assert problem is None or "can't write" in problem  # root ignores file modes
