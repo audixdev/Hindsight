@@ -54,9 +54,16 @@ def display_path(path: Path, home: Path | None = None) -> str:
         return str(path)
 
 
-def clip_saved(path: Path, seconds: int | None) -> Notification:
+def clip_saved(path: Path, seconds: int | None, game: str | None = None) -> Notification:
     folder = display_path(path.parent)
-    body = f"Last {seconds} s saved to {folder}" if seconds else f"Saved to {folder}"
+    if seconds and game:
+        body = f"Last {seconds} s of {game} saved to {folder}"
+    elif seconds:
+        body = f"Last {seconds} s saved to {folder}"
+    elif game:
+        body = f"{game} clip saved to {folder}"
+    else:
+        body = f"Saved to {folder}"
     return Notification(
         "Clip saved",
         body,

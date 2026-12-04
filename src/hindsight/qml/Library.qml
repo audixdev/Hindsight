@@ -115,13 +115,23 @@ ApplicationWindow {
                 font.variableAxes: { "wght": 600 }  // variable font
             }
             Label {
-                text: clips.count === 1 ? "1 clip" : clips.count + " clips"
+                text: (library.gameFilter !== "" ? clips.count + " of " + library.totalCount
+                                                 : clips.count) + (library.totalCount === 1 ? " clip" : " clips")
                 color: theme.inkMuted
                 font.family: "JetBrains Mono"
                 font.pixelSize: 13
                 Layout.alignment: Qt.AlignBaseline
             }
             Item { Layout.fillWidth: true }
+            HCombo {
+                visible: library.games.length > 0 && !win.showSettings && win.currentClip < 0
+                implicitWidth: 200
+                model: [{ "value": "", "label": "All games" }].concat(
+                           library.games.map(g => ({ "value": g, "label": g })))
+                current: library.gameFilter
+                onPicked: (v) => library.setGameFilter(v)
+                Accessible.name: "Show clips from"
+            }
             StatusPill {}
             HButton {
                 text: "Open folder"

@@ -117,6 +117,8 @@ class Settings:
     # The sound played when a clip is saved (or fails to save).
     sound_enabled: bool = True
     sound_volume: int = 60  # percent
+    # Put clips into <save_dir>/<game>/ when Hindsight recognises the game.
+    game_folders: bool = True
     # Command line only (--no-hotkey), never saved.
     use_global_shortcut: bool = True
 

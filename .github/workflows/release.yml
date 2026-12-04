@@ -114,7 +114,7 @@ jobs:
       - name: Build the .deb
         env:
           HINDSIGHT_VERSION: ${{ needs.prepare.outputs.version }}
-        run: packaging/debian/build-deb.sh dist
+        run: sh packaging/debian/build-deb.sh dist
 
       - name: Install it on Debian 13 and run the tests against it
         run: |

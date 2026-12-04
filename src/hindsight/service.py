@@ -8,6 +8,8 @@ Methods:
   Save() -> s        Empty string if the save started, otherwise an error message.
   Status() -> s      JSON: {"state", "error", "save": {"serial", "ok", "path", "message"}}
   ShowLibrary() -> s Opens the library window. Empty string, or an error message.
+  ReportActiveWindow(token s, pid s, class s, caption s, fullscreen s)
+                     Used by Hindsight's own KWin script (game detection).
 
 Owning the bus name also keeps a second instance from starting.
 """
@@ -39,15 +41,24 @@ class SaveResult:
 class Controller:
     """What the D-Bus object exposes, separated from D-Bus so it can be tested."""
 
-    def __init__(self, recorder, show_library=None) -> None:
+    def __init__(self, recorder, show_library=None, *, save=None, saved_signal=None, active_window=None) -> None:
+        """`save` starts a save the way the hotkey does (game detection
+        included); `saved_signal` reports the clip's final path (after it was
+        moved into a game folder). Both default to the recorder's own."""
         self.recorder = recorder
         self.show_library_callback = show_library
+        self.save_callback = save or recorder.save
+        self.active_window_callback = active_window
         self.last_save = SaveResult()
-        recorder.clipSaved.connect(self._on_saved)
+        (saved_signal or recorder.clipSaved).connect(self._on_saved)
         recorder.saveFailed.connect(self._on_failed)
 
     def save(self) -> str:
-        return self.recorder.save() or ""
+        return self.save_callback() or ""
+
+    def report_active_window(self, *args: str) -> None:
+        if self.active_window_callback is not None:
+            self.active_window_callback(*args)
 
     def show_library(self) -> str:
         if self.show_library_callback is None:
@@ -86,6 +97,10 @@ class DBusService(QObject):
     @Slot(result=str)
     def ShowLibrary(self) -> str:  # noqa: N802
         return self._controller.show_library()
+
+    @Slot(str, str, str, str, str)
+    def ReportActiveWindow(self, token: str, pid: str, resource_class: str, caption: str, fullscreen: str) -> None:  # noqa: N802
+        self._controller.report_active_window(token, pid, resource_class, caption, fullscreen)
 
 
 class AlreadyRunning(Exception):

@@ -189,3 +189,19 @@ def test_real_movetotrash_returns_a_bool(qapp):
     from PySide6.QtCore import QFile
 
     assert QFile.moveToTrash("/nonexistent/hindsight-test.mp4") in (False, (False, ""))
+
+
+def test_game_folders(lib, clips_dir):
+    (clips_dir / "Deadlock").mkdir()
+    (clips_dir / "Shared").mkdir()
+    (clips_dir / ".cache").mkdir()
+    make_clip(clips_dir, "root.mp4")
+    make_clip(clips_dir / "Deadlock", "a.mp4")
+    make_clip(clips_dir / "Shared", "copy (Discord).mp4")
+    make_clip(clips_dir / ".cache", "x.mp4")
+    added, _ = lib.sync()
+    assert sorted((c.path.parent.name, c.game) for c in added) == [("Deadlock", "Deadlock"), ("clips", None)]
+    assert lib.games() == ["Deadlock"]
+    explicit = lib.add(make_clip(clips_dir, "b.mp4"), game="Roblox")
+    assert explicit.game == "Roblox"
+    assert lib.games() == ["Deadlock", "Roblox"]

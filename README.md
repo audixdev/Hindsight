@@ -119,7 +119,7 @@ PYTHONPATH=src python3 -m pytest
 PYTHONPATH=src python3 -m hindsight
 
 # Build the .deb (needs dpkg-deb; on NixOS: nix shell nixpkgs#dpkg)
-packaging/debian/build-deb.sh          # writes dist/hindsight_<version>-1_all.deb
+sh packaging/debian/build-deb.sh          # writes dist/hindsight_<version>-1_all.deb
 ```
 
 ### What works so far
@@ -136,11 +136,13 @@ The library shows every clip in `~/Videos/Hindsight/`, newest first, with a thum
 
 Every save shows a "Clip saved" notification; click it to open the clip, or use Show in folder. Failed saves, a stopped buffer and hotkey problems are notifications too.
 
+**Game folders.** When you save, Hindsight works out which game you're playing and puts the clip in a folder named after it, like `~/Videos/Hindsight/Counter-Strike 2/`. It recognises Steam games (native and Proton, from any of your Steam library folders), games started from Lutris, Heroic, Bottles or Wine, and other games running full screen, which are named after their window title. Clips from anything else, like a browser, stay in the main folder. The library shows each clip's game and can show one game at a time. On Plasma, Hindsight asks KWin which window has focus; on other desktops it uses the Steam game that's running, if there's one. Turn the folders off in Settings.
+
 **Settings** (the sliders icon in the library, or *Settings…* in the tray menu) change things as you go, and Hindsight remembers them in `~/.config/hindsight/settings.json`:
 
 - *Replay buffer*: length (15 seconds to 5 minutes), quality, frame rate, and which screen to record. Changing these restarts the buffer, so what's in it is lost.
 - *Audio*: desktop audio and microphone on or off, and which device each one records.
-- *Clips*: the folder clips are saved to. The library follows it.
+- *Clips*: the folder clips are saved to (the library follows it), and whether clips go into a folder per game.
 - *Save clip shortcut*: shows the key and opens your desktop's shortcut settings to change it. The desktop owns the key, so that's where it's changed.
 - *Sounds*: a short chime plays once a clip is saved, and a lower one if saving fails. Turn it off or set its volume, and use *Test* to hear it. The sound can end up in your next clip if it records desktop audio.
 
@@ -161,7 +163,7 @@ On laptops with two GPUs, don't start Hindsight with `nvidia-offload` or `prime-
 - [x] **Milestone 5: trim and share.** Frame-accurate trims, and shareable copies (Discord under 10 MB, 720p, 1080p)
 - [x] **Milestone 6: settings.** Buffer length, quality, audio sources, save folder, hotkey, and a save sound
 - [x] **Milestone 7: packaging.** NixOS package and module, and a `.deb` for Debian and Ubuntu
-- [ ] Per-game folders and auto-detected game names
+- [x] **Milestone 8: games.** Per-game folders and auto-detected game names
 
 ## Contributing
 

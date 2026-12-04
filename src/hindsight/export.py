@@ -95,8 +95,10 @@ def unique_path(folder: Path, stem: str, suffix: str = ".mp4") -> Path:
     return candidate
 
 
-def output_path(preset: Preset, title: str, clips_dir: Path) -> Path:
-    folder = clips_dir if preset is TRIM else clips_dir / SHARED_SUBDIR
+def output_path(preset: Preset, title: str, clips_dir: Path, source_folder: Path | None = None) -> Path:
+    """Trims go next to the original (so into its game folder); shareable
+    copies into <clips>/Shared."""
+    folder = (source_folder or clips_dir) if preset is TRIM else clips_dir / SHARED_SUBDIR
     return unique_path(folder, f"{title} ({preset.suffix})")
 
 

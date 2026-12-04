@@ -89,3 +89,9 @@ def test_app_without_tray_exits_on_fatal_error(app_env, notifications):
     app = RunningApp(app_env)
     assert app.wait_for("keeps stopping", timeout=20), "".join(app.log)
     assert app.proc.wait(10) == 1
+
+
+def test_clip_saved_mentions_the_game():
+    path = Path.home() / "Videos" / "Hindsight" / "Deadlock" / "a.mp4"
+    assert clip_saved(path, 30, "Deadlock").body == "Last 30 s of Deadlock saved to ~/Videos/Hindsight/Deadlock"
+    assert clip_saved(path, None, "Deadlock").body == "Deadlock clip saved to ~/Videos/Hindsight/Deadlock"

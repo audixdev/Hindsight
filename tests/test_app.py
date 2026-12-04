@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from hindsight.games import Game
 from hindsight.recorder import State
 from hindsight.settings import Settings
 
@@ -129,3 +130,91 @@ def test_apply_settings_refuses_bad_values(make_app, tmp_path):
     assert app.apply_settings(replace(app.settings, sound_volume=300)).startswith("Sound volume")
     assert app.apply_settings(replace(app.settings, save_dir=Path("relative"))) == "Pick a full folder path."
     assert not (tmp_path / "home" / ".config" / "hindsight" / "settings.json").exists()
+
+
+# ---- games ----
+
+
+
+class FakeDetector:
+    def __init__(self, game=None, answer=True):
+        self.game, self.answer, self.pending = game, answer, []
+
+    def detect(self, callback):
+        if self.answer:
+            callback(self.game)
+        else:
+            self.pending.append(callback)
+
+    def start(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_clip_goes_into_the_game_folder(make_app, wait_until, tmp_path):
+    app = make_app()
+    app.detector = FakeDetector(Game("Counter-Strike 2", "steam"))
+    stored = []
+    app.clipStored.connect(stored.append)
+    running(app, wait_until)
+    app.save()
+    assert wait_until(lambda: stored)
+    clip = Path(stored[0])
+    assert clip.parent == tmp_path / "home" / "Videos" / "Hindsight" / "Counter-Strike 2"
+    assert clip.name.startswith("Hindsight_") and clip.is_file()
+    entry = app.library.find(clip)
+    assert entry is not None and entry.game == "Counter-Strike 2"
+    assert app.sounds.played[0][0] == "saved"
+
+
+def test_no_game_stays_in_the_main_folder(make_app, wait_until, tmp_path):
+    app = make_app()
+    app.detector = FakeDetector(None)
+    stored = []
+    app.clipStored.connect(stored.append)
+    running(app, wait_until)
+    app.save()
+    assert wait_until(lambda: stored)
+    assert Path(stored[0]).parent == tmp_path / "home" / "Videos" / "Hindsight"
+
+
+def test_game_folders_off_still_records_the_game(make_app, wait_until, tmp_path):
+    app = make_app()
+    app.settings = replace(app.settings, game_folders=False)
+    app.detector = FakeDetector(Game("Roblox", "fullscreen"))
+    stored = []
+    app.clipStored.connect(stored.append)
+    running(app, wait_until)
+    app.save()
+    assert wait_until(lambda: stored)
+    assert Path(stored[0]).parent == tmp_path / "home" / "Videos" / "Hindsight"
+    assert app.library.find(Path(stored[0])).game == "Roblox"
+
+
+def test_slow_detection_doesnt_hold_the_clip_forever(make_app, wait_until, monkeypatch):
+    import hindsight.app as app_module
+
+    app = make_app()
+    app._game_timer.setInterval(200)
+    app.detector = FakeDetector(answer=False)  # never answers
+    stored = []
+    app.clipStored.connect(stored.append)
+    running(app, wait_until)
+    app.save()
+    assert wait_until(lambda: stored, timeout=5)
+    assert app.library.find(Path(stored[0])).game is None
+    assert app_module.GAME_WAIT_MS >= 500  # real-life wait is generous; detection takes ~15 ms
+
+
+def test_move_to_game_folder_avoids_clashes(tmp_path):
+    from hindsight.app import move_to_game_folder
+
+    (tmp_path / "Deadlock").mkdir()
+    (tmp_path / "Deadlock" / "a.mp4").write_bytes(b"old")
+    clip = tmp_path / "a.mp4"
+    clip.write_bytes(b"new")
+    moved = move_to_game_folder(clip, tmp_path, "Deadlock")
+    assert moved == tmp_path / "Deadlock" / "a (2).mp4" and moved.read_bytes() == b"new"
+    assert (tmp_path / "Deadlock" / "a.mp4").read_bytes() == b"old"

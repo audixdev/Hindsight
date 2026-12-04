@@ -232,6 +232,15 @@ FocusScope {
                         }
                     }
                     Row_ {
+                        title: "A folder per game"
+                        detail: "Clips from a game go into a folder named after it. Hindsight recognises Steam games, games started from Lutris, Heroic or Wine, and other full-screen games."
+                        HSwitch {
+                            checked: settings.values.gameFolders
+                            onToggled: page.apply("gameFolders", checked)
+                            Accessible.name: "Put clips in a folder per game"
+                        }
+                    }
+                    Row_ {
                         title: "Save clip shortcut"
                         detail: settings.hotkey
                                 ? "Your desktop owns this key. Change it in its keyboard shortcut settings."

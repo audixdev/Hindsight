@@ -239,3 +239,8 @@ def test_controller_trim_adds_a_clip(qapp, wait_until, long_clip, tmp_path):
     c.release_clipboard()
     c.worker.stop()
     library.close()
+
+
+def test_trim_goes_next_to_the_original(tmp_path):
+    assert output_path(TRIM, "Ace", tmp_path, tmp_path / "Deadlock") == tmp_path / "Deadlock" / "Ace (trimmed).mp4"
+    assert output_path(DISCORD, "Ace", tmp_path, tmp_path / "Deadlock") == tmp_path / "Shared" / "Ace (Discord).mp4"

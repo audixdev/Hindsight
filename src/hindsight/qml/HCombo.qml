@@ -21,6 +21,7 @@ ComboBox {
     onModelChanged: Qt.callLater(sync)
     onCurrentChanged: Qt.callLater(sync)
     Connections { target: settings; function onChanged() { Qt.callLater(control.sync) } }
+    Connections { target: library; function onGamesChanged() { Qt.callLater(control.sync) } }
     onActivated: (index) => control.picked(control.valueAt(index))
 
     contentItem: Label {

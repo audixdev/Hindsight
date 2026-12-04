@@ -120,6 +120,7 @@ class ClipModel(QAbstractListModel):
         "size",
         "when",
         "resolution",
+        "game",
     ]
 
     countChanged = Signal()
@@ -163,6 +164,8 @@ class ClipModel(QAbstractListModel):
                 return format_when(clip.created_at)
             case "resolution":
                 return format_resolution(clip.width, clip.height)
+            case "game":
+                return clip.game or ""
         return None
 
     @Property(int, notify=countChanged)
@@ -194,6 +197,7 @@ class LibraryController(QObject):
     """What QML calls. Slots return "" on success or a user-facing error."""
 
     statusChanged = Signal()
+    gamesChanged = Signal()
     folderChanged = Signal()
     clipRemoved = Signal(int)
     exportChanged = Signal()
@@ -212,6 +216,9 @@ class LibraryController(QObject):
         self._buffer_seconds = 30
         worker.infoReady.connect(self._on_info)
         worker.thumbnailReady.connect(self._on_thumbnail)
+        self._game_filter = ""
+        self._total = 0
+        self._export_clip_id = -1
         self.exporter = Exporter(self)
         self._clipboard_url: QUrl | None = None
         self.transfers = filetransfer.FileTransfer()
@@ -252,10 +259,41 @@ class LibraryController(QObject):
 
     # ---- data ----
 
+    # ---- games ----
+
+    @Property("QVariantList", notify=gamesChanged)
+    def games(self) -> list:
+        return self.library.games()
+
+    @Property(str, notify=gamesChanged)
+    def gameFilter(self) -> str:  # noqa: N802
+        return self._game_filter
+
+    @Property(int, notify=gamesChanged)
+    def totalCount(self) -> int:  # noqa: N802
+        return self._total
+
+    @Slot(str)
+    def setGameFilter(self, game: str) -> None:  # noqa: N802
+        """Show one game's clips ("" for all)."""
+        self._game_filter = game
+        self._show()
+
+    def _show(self) -> None:
+        """Refill the grid from the library, applying the game filter."""
+        clips = self.library.clips()
+        self._total = len(clips)
+        if self._game_filter and self._game_filter not in self.library.games():
+            self._game_filter = ""  # its last clip is gone
+        if self._game_filter:
+            clips = [c for c in clips if c.game == self._game_filter]
+        self.model.set_clips(clips)
+        self.gamesChanged.emit()
+
     def refresh(self) -> None:
         self.library.sync()
+        self._show()
         clips = self.library.clips()
-        self.model.set_clips(clips)
         for clip in clips:
             if clip.duration is None or clip.thumbnail is None or not clip.thumbnail.is_file():
                 self.worker.add(clip.id, clip.path)
@@ -267,9 +305,9 @@ class LibraryController(QObject):
         self.folderChanged.emit()
         self.refresh()
 
-    def add_saved_clip(self, path: Path) -> None:
-        clip = self.library.add(path)
-        self.model.set_clips(self.library.clips())
+    def add_saved_clip(self, path: Path, game: str | None = None) -> None:
+        clip = self.library.add(path, game=game)
+        self._show()
         self.worker.add(clip.id, clip.path)
 
     def _on_info(self, clip_id: int, info: MediaInfo) -> None:
@@ -306,7 +344,7 @@ class LibraryController(QObject):
             self.library.remove(clip_id)
         except LibraryError as e:
             return str(e)
-        self.model.set_clips(self.library.clips())
+        self._show()
         self.clipRemoved.emit(clip_id)
         return ""
 
@@ -421,8 +459,9 @@ class LibraryController(QObject):
             problem = disk_space_problem(self.library.clips_dir, max(64 * MiB, 2 * (clip.size or 0)))
             if problem:
                 return problem
-            dst = export.output_path(preset, clip.title, self.library.clips_dir)
+            dst = export.output_path(preset, clip.title, self.library.clips_dir, clip.path.parent)
             self._export_kind = kind
+            self._export_clip_id = clip_id
             self._export_progress = 0.0
             self.exporter.start(ExportJob(kind, clip.path, dst, selection, preset, clip_id))
         except ExportError as e:
@@ -437,8 +476,9 @@ class LibraryController(QObject):
     def _on_export_finished(self, kind: str, path: str, size: int) -> None:
         new_id = -1
         if kind == "trim":
-            clip = self.library.add(Path(path))
-            self.model.set_clips(self.library.clips())
+            source = self.library.get(self._export_clip_id)
+            clip = self.library.add(Path(path), game=source.game if source else None)
+            self._show()
             self.worker.add(clip.id, clip.path)
             new_id = clip.id
         self.exportFinished.emit(kind, path, QUrl.fromLocalFile(path).toString(), export.format_bytes(size), new_id)

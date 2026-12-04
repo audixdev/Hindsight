@@ -175,3 +175,17 @@ def test_qml_color():
 
     assert qml_color("rgba(255,176,32,0.14)") == "#24FFB020"
     assert qml_color("#FFB020") == "#FFB020"
+
+
+def test_game_filter(controller):
+    clips = controller.library.clips_dir
+    (clips / "Deadlock").mkdir()
+    (clips / "Deadlock" / "a.mp4").write_bytes(b"x")
+    (clips / "b.mp4").write_bytes(b"x")
+    controller.refresh()
+    assert controller.games == ["Deadlock"] and controller.totalCount == 2
+    controller.setGameFilter("Deadlock")
+    assert controller.model.rowCount() == 1 and roles(controller.model, 0)["game"] == "Deadlock"
+    (clips / "Deadlock" / "a.mp4").unlink()  # last clip of that game gone
+    controller.refresh()
+    assert controller.gameFilter == "" and controller.model.rowCount() == 1

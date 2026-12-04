@@ -19,6 +19,7 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 VIDEO_SUFFIXES = (".mp4", ".mkv")
+SKIPPED_FOLDERS = {"shared"}  # shareable copies, not clips
 MAX_TITLE_LENGTH = 200
 
 SCHEMA = [
@@ -149,9 +150,36 @@ class Library:
 
     # ---- writing ----
 
-    def add(self, path: Path, created_at: float | None = None) -> Clip:
-        """Add a clip file (or return the existing entry for it)."""
+    def game_folder(self, path: Path) -> str | None:
+        """The game a clip belongs to by its folder: <clips>/<game>/clip.mp4."""
+        parent = path.absolute().parent
+        if parent != self.clips_dir.absolute() and parent.parent == self.clips_dir.absolute():
+            if parent.name.lower() not in SKIPPED_FOLDERS:
+                return parent.name
+        return None
+
+    def clip_files(self) -> list[Path]:
+        """Clips in the clips folder and in its game folders (one level down)."""
+        files = []
+        try:
+            entries = sorted(self.clips_dir.iterdir())
+        except OSError:
+            return files
+        for entry in entries:
+            if is_clip_file(entry):
+                files.append(entry)
+            elif entry.is_dir() and not entry.name.startswith(".") and entry.name.lower() not in SKIPPED_FOLDERS:
+                try:
+                    files += sorted(p for p in entry.iterdir() if is_clip_file(p))
+                except OSError:
+                    continue
+        return files
+
+    def add(self, path: Path, created_at: float | None = None, game: str | None = None) -> Clip:
+        """Add a clip file (or return the existing entry for it). Without a
+        game, a clip in a game folder belongs to that game."""
         path = path.absolute()
+        game = game or self.game_folder(path)
         existing = self.find(path)
         if existing:
             return existing
@@ -166,8 +194,8 @@ class Library:
             size = None
         with self._db:
             cur = self._db.execute(
-                "INSERT INTO clips (path, title, created_at, size) VALUES (?, ?, ?, ?)",
-                (str(path), path.stem, created_at, size),
+                "INSERT INTO clips (path, title, created_at, size, game) VALUES (?, ?, ?, ?, ?)",
+                (str(path), path.stem, created_at, size, game),
             )
         return self.get(cur.lastrowid)
 
@@ -207,6 +235,10 @@ class Library:
                 "UPDATE clips SET path = ?, title = ? WHERE id = ?", (str(new_path), title, clip_id)
             )
         return self.get(clip_id)
+
+    def games(self) -> list[str]:
+        rows = self._db.execute("SELECT DISTINCT game FROM clips WHERE game IS NOT NULL ORDER BY game COLLATE NOCASE")
+        return [r[0] for r in rows]
 
     def remove(self, clip_id: int) -> None:
         """Move the clip's file to the trash and forget it. Raises LibraryError."""
@@ -256,11 +288,7 @@ class Library:
         for clip in removed:
             self._forget(clip)
         added = []
-        try:
-            files = sorted(p for p in self.clips_dir.iterdir() if is_clip_file(p))
-        except OSError:
-            files = []
-        for path in files:
+        for path in self.clip_files():
             if self.find(path.absolute()) is None:
                 added.append(self.add(path))
         if added or removed:

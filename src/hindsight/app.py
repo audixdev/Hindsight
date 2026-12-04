@@ -8,11 +8,12 @@ import signal
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QLoggingCategory, QObject, QTimer, QUrl
+from PySide6.QtCore import QLoggingCategory, QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication
 
-from hindsight import APP_ID, APP_NAME, __version__, notify
+from hindsight import APP_ID, APP_NAME, __version__, games, notify
+from hindsight.gamedetect import GameDetector
 from hindsight.bus import AsyncBus, BusError
 from hindsight.library import Library, LibraryError
 from hindsight.libraryui import LibraryController, LibraryWindow
@@ -22,6 +23,9 @@ from hindsight.recorder import Recorder, State
 from hindsight.resources import MissingAssets, app_icon_png
 from hindsight.scope import ensure_own_scope
 from hindsight.service import (
+    BUS_NAME,
+    INTERFACE,
+    OBJECT_PATH,
     AlreadyRunning,
     BusUnavailable,
     Client,
@@ -30,7 +34,7 @@ from hindsight.service import (
     DBusService,
     publish,
 )
-from hindsight.settings import Settings, cache_dir, data_dir, load_settings, save_settings
+from hindsight.settings import Settings, cache_dir, data_dir, load_settings, runtime_dir, save_settings
 from hindsight.settingsui import SettingsController, writable_folder_problem
 from hindsight.sounds import SaveSounds
 from hindsight.tray import Tray, tray_view
@@ -39,6 +43,29 @@ log = logging.getLogger(__name__)
 
 SAVE_SHORTCUT = "save-clip"
 SAVED_FLASH_MS = 1500  # the tray shows the "saving" icon this long after a save
+GAME_WAIT_MS = 1000  # longest a saved clip waits for game detection (it takes ~15 ms)
+_DETECTING = object()
+
+
+def move_to_game_folder(path: Path, save_dir: Path, game: str) -> Path:
+    """Move a freshly saved clip into <save_dir>/<game>/. Returns where it ended up."""
+    folder = save_dir / games.folder_name(game)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        log.warning("Couldn't create the game folder %s: %s", folder, e.strerror or e)
+        return path
+    target = folder / path.name
+    n = 2
+    while target.exists():
+        target = folder / f"{path.stem} ({n}){path.suffix}"
+        n += 1
+    try:
+        path.rename(target)
+    except OSError as e:
+        log.warning("Couldn't move the clip into %s: %s", folder, e.strerror or e)
+        return path
+    return target
 
 
 def hotkey_message(triggers: dict[str, str], requested: str) -> tuple[int, str]:
@@ -76,6 +103,8 @@ def show_in_file_manager(bus: AsyncBus, path: Path) -> None:
 class HindsightApp(QObject):
     """Connects the recorder to the tray, notifications and hotkey."""
 
+    clipStored = Signal(str)  # a saved clip's final path (after any move into a game folder)
+
     def __init__(self, app: QApplication, settings: Settings) -> None:
         super().__init__()
         self.app = app
@@ -111,6 +140,19 @@ class HindsightApp(QObject):
             self.library_controller.show_in_folder = lambda path: show_in_file_manager(self.desktop_bus, path)
             self.library_window = LibraryWindow(self.library_controller, self.settings_controller, parent=self)
 
+        self.detector = GameDetector(
+            service=BUS_NAME,
+            object_path=OBJECT_PATH,
+            interface=INTERFACE,
+            script_dir=runtime_dir() / "kwin",
+            steam=games.SteamLibrary(games.steam_roots(Path.home())),
+            parent=self,
+        )
+        self._game = None  # _DETECTING, a Game, or None
+        self._saved_path: Path | None = None
+        self._game_timer = QTimer(self, singleShot=True, interval=GAME_WAIT_MS)
+        self._game_timer.timeout.connect(self._game_timed_out)
+
         self.tray: Tray | None = Tray(parent=self) if Tray.available() else None
         self._flash_timer = QTimer(self, singleShot=True, interval=SAVED_FLASH_MS)
         self._flash_timer.timeout.connect(self._end_flash)
@@ -144,6 +186,7 @@ class HindsightApp(QObject):
 
     def start(self) -> bool:
         self.notifier.start()
+        self.detector.start()
         try:
             self.desktop_bus.open()
         except BusError as e:
@@ -161,6 +204,7 @@ class HindsightApp(QObject):
         return True
 
     def stop(self) -> None:
+        self.detector.close()
         if self.hotkey is not None:
             self.hotkey.close()
         if self.library_window is not None:
@@ -185,13 +229,21 @@ class HindsightApp(QObject):
 
     # ---- actions ----
 
-    def save(self) -> None:
+    def save(self) -> str | None:
+        """Save a clip (hotkey, tray, `hindsight save`). Returns an error message or None."""
         error = self.recorder.save()
         if error:
             log.warning("Couldn't save: %s", error)
             if error != "Already saving a clip.":
                 self.sounds.failed()
                 self.notifier.show(notify.save_failed(error))
+            return error
+        # Which game? Asked now, while the game still has focus; it's back
+        # long before the recorder has written the file.
+        self._game = _DETECTING
+        self._saved_path = None
+        self.detector.detect(self._on_game)
+        return None
 
     def apply_settings(self, new: Settings) -> str:
         """Save and apply settings from the Settings page. Returns an error message or ""."""
@@ -254,13 +306,46 @@ class HindsightApp(QObject):
 
     # ---- events ----
 
+    def _on_game(self, game) -> None:
+        if self._game is not _DETECTING:
+            return
+        self._game = game
+        if game is not None:
+            log.info("Game: %s", game.name)
+        if self._saved_path is not None:
+            self._store(self._saved_path)
+
     def _on_clip_saved(self, path: str) -> None:
+        self._saved_path = Path(path)
+        if self._game is _DETECTING:
+            self._game_timer.start()  # detection hasn't answered yet (it nearly always has)
+        else:
+            self._store(self._saved_path)
+
+    def _game_timed_out(self) -> None:
+        if self._game is _DETECTING and self._saved_path is not None:
+            log.warning("Game detection didn't answer in time; saving the clip without a game.")
+            self._game = None
+            self._store(self._saved_path)
+
+    def _store(self, path: Path) -> None:
+        """Put a saved clip where it belongs and tell everyone about it."""
+        self._game_timer.stop()
+        game = self._game if isinstance(self._game, games.Game) else None
+        self._game = None
+        self._saved_path = None
+        if game is not None and self.settings.game_folders:
+            path = move_to_game_folder(path, self.settings.save_dir, game.name)
         if self.library_controller is not None:
-            self.library_controller.add_saved_clip(Path(path))
+            self.library_controller.add_saved_clip(path, game.name if game else None)
         self.flashing = True
         self._flash_timer.start()
         self.refresh()
-        self.notifier.show(notify.clip_saved(Path(path), self.recorder.buffered_seconds()), self._on_clip_action)
+        self.notifier.show(
+            notify.clip_saved(path, self.recorder.buffered_seconds(), game.name if game else None),
+            self._on_clip_action,
+        )
+        self.clipStored.emit(str(path))
 
     def _on_clip_action(self, key: str, n: notify.Notification) -> None:
         path = Path(n.data["path"])
@@ -320,7 +405,15 @@ def run(settings: Settings | None = None) -> int:
     app.setQuitOnLastWindowClosed(False)  # lives in the tray
 
     hindsight = HindsightApp(app, settings)
-    service = DBusService(Controller(hindsight.recorder, show_library=hindsight.show_library))
+    service = DBusService(
+        Controller(
+            hindsight.recorder,
+            show_library=hindsight.show_library,
+            save=hindsight.save,
+            saved_signal=hindsight.clipStored,
+            active_window=hindsight.detector.report,
+        )
+    )
     try:
         publish(service)
     except AlreadyRunning:

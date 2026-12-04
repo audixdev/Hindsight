@@ -31,6 +31,7 @@ KEYS = {
     "saveDir": "save_dir",
     "soundEnabled": "sound_enabled",
     "soundVolume": "sound_volume",
+    "gameFolders": "game_folders",
 }
 
 QUALITY_LABELS = {"medium": "Medium", "high": "High", "very_high": "Very high", "ultra": "Ultra"}

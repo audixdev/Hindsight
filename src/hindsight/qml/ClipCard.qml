@@ -13,6 +13,7 @@ FocusScope {
     required property string when
     required property string size
     required property string resolution
+    required property string game
 
     signal open()
     signal menuRequested(real x, real y)
@@ -76,6 +77,39 @@ FocusScope {
                     sourceSize.width: 22
                     sourceSize.height: 22
                     color: theme.onAccent
+                }
+            }
+
+            // Game badge
+            Rectangle {
+                visible: card.game !== ""
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.margins: 8
+                radius: 4
+                color: Qt.rgba(0.043, 0.047, 0.059, 0.8)
+                width: Math.min(gameRow.implicitWidth + 12, parent.width - 16)
+                height: gameRow.implicitHeight + 6
+                clip: true
+                Row {
+                    id: gameRow
+                    x: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+                    ColorImage {
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: theme.brandDir + "/svg/ui/gamepad.svg"
+                        sourceSize.width: 14
+                        sourceSize.height: 14
+                        color: theme.accentText
+                    }
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: card.game
+                        color: theme.ink
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                    }
                 }
             }
 
