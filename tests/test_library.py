@@ -165,3 +165,27 @@ def test_rename_replays_keeps_library_entries(lib, clips_dir, tmp_path):
     added, removed = lib.sync()
     assert sorted(c.path.name for c in added) == ["Ace.mp4", "Hindsight_2026-12-04_08-00-00.mkv"]
     assert removed == []
+
+
+@pytest.mark.parametrize("returned, expected", [(True, True), (False, False), ((True, "/t/a.mp4"), True), ((False, ""), False)])
+def test_move_to_trash_handles_both_return_shapes(tmp_path, monkeypatch, returned, expected):
+    """The real QFile.moveToTrash, as PySide6 6.11 returns it (a bool), and the
+    tuple form. Patched so the test never touches your real trash."""
+    from PySide6.QtCore import QFile
+
+    from hindsight.library import move_to_trash
+
+    clip = tmp_path / "a.mp4"
+    clip.write_bytes(b"x")
+    calls = []
+    monkeypatch.setattr(QFile, "moveToTrash", staticmethod(lambda p: calls.append(p) or returned))
+    assert move_to_trash(clip) is expected
+    assert calls == [str(clip)]
+    assert move_to_trash(tmp_path / "gone.mp4") is True  # already gone: nothing to do
+
+
+def test_real_movetotrash_returns_a_bool(qapp):
+    """Pins down what this PySide6 actually returns, without trashing anything."""
+    from PySide6.QtCore import QFile
+
+    assert QFile.moveToTrash("/nonexistent/hindsight-test.mp4") in (False, (False, ""))

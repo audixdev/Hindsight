@@ -95,7 +95,12 @@ def clean_title(title: str) -> str:
 def move_to_trash(path: Path) -> bool:
     from PySide6.QtCore import QFile
 
-    return bool(QFile.moveToTrash(str(path))[0]) if path.exists() else True
+    if not path.exists():
+        return True
+    # PySide6 returns a plain bool for this overload; some versions return
+    # (ok, path_in_trash). Accept both.
+    result = QFile.moveToTrash(str(path))
+    return bool(result[0] if isinstance(result, tuple) else result)
 
 
 class Library:
