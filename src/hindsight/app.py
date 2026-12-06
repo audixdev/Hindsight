@@ -12,7 +12,7 @@ from PySide6.QtCore import QLoggingCategory, QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication
 
-from hindsight import APP_ID, APP_NAME, __version__, games, notify
+from hindsight import APP_ID, APP_NAME, __version__, games, graphics, notify
 from hindsight.gamedetect import GameDetector
 from hindsight.bus import AsyncBus, BusError
 from hindsight.library import Library, LibraryError
@@ -403,6 +403,7 @@ def run(settings: Settings | None = None) -> int:
     app.setApplicationVersion(__version__)
     app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)  # lives in the tray
+    log.debug("Qt Quick graphics: %s", graphics.choose_backend())
 
     hindsight = HindsightApp(app, settings)
     service = DBusService(
