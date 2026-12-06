@@ -17,7 +17,7 @@
 </p>
 
 > [!WARNING]
-> **Hindsight is in early development.** Version 0.1.0 works day to day, but expect rough edges, and expect things to change between releases: settings, file layout, the library database and the UI may all move around. Please [report what breaks](https://github.com/audixdev/Hindsight/issues).
+> **Hindsight is in early development.** It works day to day, but expect rough edges, and expect things to change between releases: settings, file layout, the library database and the UI may all move around. Please [report what breaks](https://github.com/audixdev/Hindsight/issues).
 
 <p align="center">
   <img src="assets/screenshots/library.png" alt="The Hindsight library: clips sorted by game, with thumbnails, length and size" width="100%">

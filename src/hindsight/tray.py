@@ -18,7 +18,7 @@ from PySide6.QtGui import QAction, QGuiApplication, QIcon, QPainter, QPalette, Q
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
-from hindsight import APP_NAME
+from hindsight import APP_NAME, __version__
 from hindsight.recorder import State
 from hindsight.resources import (
     MissingAssets,
@@ -92,6 +92,8 @@ class Tray(QObject):
         self._add("Open clips folder", self.openFolderRequested)
         self._add("Settings…", self.settingsRequested)
         self._menu.addSeparator()
+        version = self._menu.addAction(f"Hindsight {__version__}")
+        version.setEnabled(False)
         self._add("Quit Hindsight", self.quitRequested)
 
         self._icon = QSystemTrayIcon(self)

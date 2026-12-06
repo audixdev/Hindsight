@@ -101,6 +101,13 @@ FocusScope {
                 font.variableAxes: { "wght": 600 }  // variable font
             }
             Item { Layout.fillWidth: true }
+            Label {
+                text: "v" + settings.version
+                color: theme.inkMuted
+                font.family: "JetBrains Mono"
+                font.pixelSize: 12
+                Accessible.name: "Version " + settings.version
+            }
         }
 
         Rectangle {

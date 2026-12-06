@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QProcess, Signal, Slot
 
-from hindsight import gsr
+from hindsight import __version__, gsr
 from hindsight.settings import BUFFER_CHOICES, FPS_CHOICES, Settings
 
 log = logging.getLogger(__name__)
@@ -157,6 +157,10 @@ class SettingsController(QObject):
     @Property(str, notify=hotkeyChanged)
     def hotkey(self) -> str:
         return self._hotkey
+
+    @Property(str, constant=True)
+    def version(self) -> str:
+        return __version__
 
     @Property(bool, constant=True)
     def canChangeShortcut(self) -> bool:  # noqa: N802

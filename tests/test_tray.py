@@ -94,3 +94,11 @@ def test_kde_text_color(tmp_path):
     f.write_text("[General]\nColorScheme=Foo\n")
     assert kde_text_color(f) is None
     assert kde_text_color(tmp_path / "missing") is None
+
+
+def test_menu_shows_the_version(qapp):
+    from hindsight import __version__
+    from hindsight.tray import Tray
+
+    tray = Tray()
+    assert f"Hindsight {__version__}" in [a.text() for a in tray._menu.actions()]
