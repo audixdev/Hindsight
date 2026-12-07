@@ -146,11 +146,11 @@ Clips from anything else, like a browser, stay in the main folder. On Plasma, Hi
 
 **Only while gaming** (Settings → Replay buffer, off by default) starts the buffer when a game gets focus and stops it about 10 seconds after the game closes. It needs KDE Plasma, which tells Hindsight which window has focus. Games are recognised the same way as for game folders, so a windowed game that didn't come from Steam, Lutris, Heroic, Bottles or Wine isn't noticed. With the portal capture, Plasma asks which screen to share the first time only.
 
-While you're alt-tabbed the buffer keeps running and the tray says *Game not in focus*. When you save, those parts of the clip are covered with a card, plus about a second before each one. Keep in mind:
+While you're alt-tabbed the buffer keeps running and the tray says *Game not in focus*. When you save, those parts of the clip are covered by the last game frame, blurred, with *Game not in focus* on it, plus about a second before each one. Keep in mind:
 
 - Audio is not removed: desktop sound and your microphone are still in the clip.
 - If you hold the window switcher open for more than a second, it can show up in the clip.
-- Covering re-encodes the clip on the CPU, so it takes a few more seconds to appear. If it fails, you keep the uncovered clip and Hindsight tells you.
+- Covering takes a second or two longer, more if you were away for long. Only the covered stretches are re-encoded. If it fails, you keep the uncovered clip and Hindsight tells you.
 
 </details>
 
