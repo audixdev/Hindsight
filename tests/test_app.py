@@ -2,13 +2,14 @@
 """The app object in-process, with the fake recorder on a private bus."""
 
 import json
+import os
 import time
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from hindsight.games import Game
+from hindsight.games import ActiveWindow, Game
 from hindsight.recorder import State
 from hindsight.settings import Settings
 
@@ -218,3 +219,83 @@ def test_move_to_game_folder_avoids_clashes(tmp_path):
     moved = move_to_game_folder(clip, tmp_path, "Deadlock")
     assert moved == tmp_path / "Deadlock" / "a (2).mp4" and moved.read_bytes() == b"new"
     assert (tmp_path / "Deadlock" / "a.mp4").read_bytes() == b"old"
+
+
+# ---- pause and "only while gaming" ----
+
+
+class FocusDetector(FakeDetector):
+    def watch(self, on_focus, on_problem):
+        self.focus, self.problem = on_focus, on_problem
+
+    def unwatch(self):
+        self.focus = None
+
+
+def gaming_app(make_app):
+    app = make_app()
+    app.settings = replace(app.settings, only_games=True)
+    app.detector = FocusDetector()
+    app.start()
+    return app
+
+
+def test_pause_stops_the_buffer_and_refuses_saves(make_app, wait_until):
+    app = make_app()
+    running(app, wait_until)
+    app.set_paused(True)
+    assert app.recorder.state == State.STOPPED
+    assert app.save() == "The buffer is paused."
+    app.set_paused(False)
+    assert wait_until(lambda: app.recorder.state == State.RUNNING)
+
+
+def test_pause_waits_for_the_save(make_app, wait_until):
+    app = make_app()
+    running(app, wait_until)
+    stored = []
+    app.clipStored.connect(stored.append)
+    app.save()
+    app.set_paused(True)
+    assert app.recorder.state == State.SAVING
+    assert wait_until(lambda: stored and app.recorder.state == State.STOPPED)
+
+
+def test_buffer_runs_only_while_a_game_does(make_app, wait_until):
+    app = gaming_app(make_app)
+    assert app.recorder.state == State.STOPPED
+    assert app.save() == "Not recording: no game is running."
+    app.detector.focus(ActiveWindow(os.getpid(), "game", "Deadlock", True), Game("Deadlock", "steam"))
+    assert wait_until(lambda: app.recorder.state == State.RUNNING)
+    app.detector.focus(ActiveWindow(1234567, "firefox", "Mail"), None)
+    assert app.recorder.state == State.RUNNING and not app.tracker.focused
+    app.tracker.reset()  # the game closed
+    app._sync()
+    assert app.recorder.state == State.STOPPED
+
+
+def test_tabbed_out_save_is_masked_and_keeps_the_game(make_app, wait_until):
+    app = gaming_app(make_app)
+    masked = []
+
+    def run(path, ranges_for, done):
+        masked.append(ranges_for(30.0))
+        done(path, "")
+
+    app.masker.run = run
+    app.detector.focus(ActiveWindow(os.getpid(), "game", "Deadlock", True), Game("Deadlock", "steam"))
+    assert wait_until(lambda: app.recorder.state == State.RUNNING)
+    time.sleep(0.3)
+    app.detector.focus(ActiveWindow(1234567, "firefox", "Mail"), None)
+    stored = []
+    app.clipStored.connect(stored.append)
+    assert app.save() is None
+    assert wait_until(lambda: stored)
+    assert masked[0] and masked[0][-1][1] == 30.0
+    assert Path(stored[0]).parent.name == "Deadlock"
+
+
+def test_turning_only_games_off_starts_the_buffer(make_app, wait_until):
+    app = gaming_app(make_app)
+    assert app.apply_settings(replace(app.settings, only_games=False)) == ""
+    assert wait_until(lambda: app.recorder.state == State.RUNNING)

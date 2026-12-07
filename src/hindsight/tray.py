@@ -40,10 +40,30 @@ class TrayView:
     tooltip: str
     can_save: bool
     can_retry: bool
+    paused: bool = False  # the "Pause buffer" menu item is ticked
 
 
-def tray_view(state: State, *, flashing: bool, buffer_seconds: int, hotkey: str, error: str) -> TrayView:
+def tray_view(
+    state: State,
+    *,
+    flashing: bool,
+    buffer_seconds: int,
+    hotkey: str,
+    error: str,
+    paused: bool = False,
+    waiting: bool = False,  # "only while gaming", and no game is running
+    unfocused: bool = False,  # a game is running but doesn't have focus
+    problem: str = "",  # why Hindsight can't tell whether you're gaming
+) -> TrayView:
     how = f"Press {hotkey} to save a clip." if hotkey else "Run `hindsight save` to save a clip."
+    if paused and state != State.SAVING:
+        return TrayView("paused", "Buffer paused", "The replay buffer is paused. Nothing is recorded.", False, False, True)
+    if problem and waiting:
+        return TrayView("error", "Can't detect games", problem, False, False)
+    if waiting and state != State.SAVING:
+        return TrayView("idle", "Waiting for a game", "The buffer starts when a game gets focus.", False, False)
+    if unfocused and state == State.RUNNING and not flashing:
+        return TrayView("idle", "Game not in focus", f"Game not in focus. It's hidden in clips. {how}", True, False)
     if state == State.ERROR:
         return TrayView("error", "Buffer stopped", error or "The replay buffer stopped.", False, True)
     if state == State.SAVING:
@@ -76,6 +96,7 @@ class Tray(QObject):
     retryRequested = Signal()
     openFolderRequested = Signal()
     quitRequested = Signal()
+    pauseToggled = Signal(bool)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -88,6 +109,9 @@ class Tray(QObject):
         self._menu.addSeparator()
         self._add("Open library", self.libraryRequested)
         self._save = self._add("Save clip", self.saveRequested)
+        self._pause = self._menu.addAction("Pause buffer")
+        self._pause.setCheckable(True)
+        self._pause.triggered.connect(lambda checked: self.pauseToggled.emit(checked))
         self._retry = self._add("Retry", self.retryRequested)
         self._add("Open clips folder", self.openFolderRequested)
         self._add("Settings…", self.settingsRequested)
@@ -125,6 +149,7 @@ class Tray(QObject):
         self._status.setText(view.status)
         self._save.setEnabled(view.can_save)
         self._retry.setVisible(view.can_retry)
+        self._pause.setChecked(view.paused)
         self._icon.setToolTip(f"{APP_NAME}\n{view.tooltip}")
         self._refresh_icon()
 

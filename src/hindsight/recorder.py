@@ -326,6 +326,7 @@ class Recorder(QObject):
 
     def stop(self, timeout_ms: int = 5000) -> None:
         self._stopping = True
+        self._restart_after_save = False
         self._restart_timer.stop()
         self._save_timer.stop()
         self._stable_timer.stop()

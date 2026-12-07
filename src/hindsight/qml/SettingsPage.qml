@@ -146,7 +146,16 @@ FocusScope {
 
                 Section {
                     title: "Replay buffer"
-                    note: "Changing these restarts the buffer, so what's in it now is lost."
+                    note: "Changing length, quality, frame rate or screen restarts the buffer, so what's in it now is lost."
+                    Row_ {
+                        title: "Only while gaming"
+                        detail: "The buffer starts when a game gets focus and stops when it closes. Alt-tabbed parts of clips show \"Game not in focus\" instead of your screen. Needs KDE Plasma."
+                        HSwitch {
+                            checked: settings.values.onlyGames
+                            onToggled: page.apply("onlyGames", checked)
+                            Accessible.name: "Only run the buffer while gaming"
+                        }
+                    }
                     Row_ {
                         title: "Length"
                         detail: "How much is saved when you press " + (settings.hotkey || "the hotkey") + ". Longer buffers use more memory."

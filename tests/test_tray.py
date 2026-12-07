@@ -102,3 +102,23 @@ def test_menu_shows_the_version(qapp):
 
     tray = Tray()
     assert f"Hindsight {__version__}" in [a.text() for a in tray._menu.actions()]
+
+
+def test_paused_waiting_and_unfocused(qapp):
+    from hindsight.tray import Tray
+
+    args = dict(flashing=False, buffer_seconds=30, hotkey="F8", error="")
+    paused = tray_view(State.STOPPED, paused=True, **args)
+    assert paused.icon == "paused" and paused.paused and not paused.can_save
+    assert tray_view(State.STOPPED, waiting=True, **args).status == "Waiting for a game"
+    assert tray_view(State.STOPPED, waiting=True, problem="No KWin.", **args).icon == "error"
+    away = tray_view(State.RUNNING, unfocused=True, **args)
+    assert away.status == "Game not in focus" and away.can_save
+
+    tray = Tray()
+    toggled = []
+    tray.pauseToggled.connect(toggled.append)
+    tray.update(paused)
+    assert tray._pause.isChecked() and toggled == []
+    tray._pause.trigger()
+    assert toggled == [False]

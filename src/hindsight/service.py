@@ -165,7 +165,7 @@ class Client:
         except json.JSONDecodeError as e:
             raise ClientError(f"Hindsight sent an unreadable status: {e}") from e
 
-    def save(self, timeout: float = 25.0, poll: float = 0.1) -> str:
+    def save(self, timeout: float = 180.0, poll: float = 0.1) -> str:
         """Save a clip and wait for the result. Returns the clip path or raises ClientError."""
         before = self.status()["save"]["serial"]
         error = self._call("Save")

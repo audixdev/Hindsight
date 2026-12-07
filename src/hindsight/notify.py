@@ -86,6 +86,18 @@ def buffer_stopped(message: str) -> Notification:
     )
 
 
+def games_unavailable(message: str) -> Notification:
+    return Notification("Can't detect games", f"{message} The buffer stays off. Turn off Only while gaming in Settings.")
+
+
+def mask_failed(message: str) -> Notification:
+    return Notification(
+        "This clip shows your screen while tabbed out",
+        f"Couldn't hide those parts: {message}",
+        urgency=URGENCY_CRITICAL,
+    )
+
+
 def hotkey_problem(message: str) -> Notification:
     return Notification("Hotkey isn't working", f"{message} `hindsight save` still works.")
 

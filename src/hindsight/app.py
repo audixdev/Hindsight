@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import signal
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QLoggingCategory, QObject, QTimer, QUrl, Signal
@@ -13,10 +14,12 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication
 
 from hindsight import APP_ID, APP_NAME, __version__, games, graphics, notify
+from hindsight.focus import FocusTracker, clip_ranges
 from hindsight.gamedetect import GameDetector
 from hindsight.bus import AsyncBus, BusError
 from hindsight.library import Library, LibraryError
 from hindsight.libraryui import LibraryController, LibraryWindow
+from hindsight.mask import Masker
 from hindsight.media import MediaWorker
 from hindsight.portal import GlobalShortcuts, Shortcut
 from hindsight.recorder import Recorder, State
@@ -44,6 +47,7 @@ log = logging.getLogger(__name__)
 SAVE_SHORTCUT = "save-clip"
 SAVED_FLASH_MS = 1500  # the tray shows the "saving" icon this long after a save
 GAME_WAIT_MS = 1000  # longest a saved clip waits for game detection (it takes ~15 ms)
+FOCUS_TICK_MS = 2000  # how often to check that the game is still running
 _DETECTING = object()
 
 
@@ -153,6 +157,15 @@ class HindsightApp(QObject):
         self._game_timer = QTimer(self, singleShot=True, interval=GAME_WAIT_MS)
         self._game_timer.timeout.connect(self._game_timed_out)
 
+        self.paused = False  # for this run only; a restart records again
+        self.tracker = FocusTracker()  # used when only_games is on
+        self.watch_problem = ""
+        self.masker = Masker(parent=self)
+        self._started = False
+        self._gaps: tuple[list, float] = ([], 0.0)  # of the save in progress
+        self._focus_timer = QTimer(self, interval=FOCUS_TICK_MS)
+        self._focus_timer.timeout.connect(self._focus_tick)
+
         self.tray: Tray | None = Tray(parent=self) if Tray.available() else None
         self._flash_timer = QTimer(self, singleShot=True, interval=SAVED_FLASH_MS)
         self._flash_timer.timeout.connect(self._end_flash)
@@ -165,12 +178,16 @@ class HindsightApp(QObject):
         r.saveFailed.connect(lambda _msg: self.sounds.failed())
         r.saveFailed.connect(lambda msg: self.notifier.show(notify.save_failed(msg)))
         r.fatalError.connect(self._on_fatal)
+        # A pause or a closed game waits for the save in progress.
+        r.clipSaved.connect(lambda _path: QTimer.singleShot(0, self._sync))
+        r.saveFailed.connect(lambda _msg: QTimer.singleShot(0, self._sync))
 
         if self.tray is not None:
             self.tray.saveRequested.connect(self.save)
             self.tray.libraryRequested.connect(self.show_library)
             self.tray.settingsRequested.connect(self.show_settings)
             self.tray.retryRequested.connect(self.retry)
+            self.tray.pauseToggled.connect(self.set_paused)
             self.tray.openFolderRequested.connect(self.open_folder)
             self.tray.quitRequested.connect(lambda: self.quit(0))
 
@@ -196,14 +213,19 @@ class HindsightApp(QObject):
             self.tray.show()
         else:
             log.warning("No system tray found, so Hindsight runs without an icon.")
-        started = self.recorder.start()
-        if not started and self.tray is None:
+        self._started = True
+        if self.settings.only_games:
+            self._set_watching(True)
+        elif not self.recorder.start() and self.tray is None:
             return False  # nothing to retry from
         if self.hotkey is not None:
             self.hotkey.start()
         return True
 
     def stop(self) -> None:
+        self._started = False
+        self._focus_timer.stop()
+        self.masker.stop()  # before the library closes: it may still add a clip
         self.detector.close()
         if self.hotkey is not None:
             self.hotkey.close()
@@ -231,7 +253,12 @@ class HindsightApp(QObject):
 
     def save(self) -> str | None:
         """Save a clip (hotkey, tray, `hindsight save`). Returns an error message or None."""
-        error = self.recorder.save()
+        if self.paused:
+            error = "The buffer is paused."
+        elif self._waiting():
+            error = self.watch_problem or "Not recording: no game is running."
+        else:
+            error = self.recorder.save()
         if error:
             log.warning("Couldn't save: %s", error)
             if error != "Already saving a clip.":
@@ -242,8 +269,20 @@ class HindsightApp(QObject):
         # long before the recorder has written the file.
         self._game = _DETECTING
         self._saved_path = None
-        self.detector.detect(self._on_game)
+        now = time.monotonic()
+        self._gaps = (self.tracker.gaps(now) if self.settings.only_games else [], now)
+        if self.settings.only_games and self.tracker.game is not None:
+            self._game = self.tracker.game  # it may be tabbed out right now
+        else:
+            self.detector.detect(self._on_game)
         return None
+
+    def set_paused(self, paused: bool) -> None:
+        self.paused = paused
+        log.info("Replay buffer paused." if paused else "Replay buffer resumed.")
+        if not paused and self.recorder.state == State.ERROR and not self._waiting():
+            self.recorder.start()
+        self._sync()
 
     def apply_settings(self, new: Settings) -> str:
         """Save and apply settings from the Settings page. Returns an error message or ""."""
@@ -262,6 +301,9 @@ class HindsightApp(QObject):
         self.settings_controller.set_settings(new)
         self.sounds.configure(new.sound_enabled, new.sound_volume)
         self.recorder.apply(new)  # restarts the buffer if needed; the page says so
+        if new.only_games != old.only_games and self._started:
+            self._set_watching(new.only_games)
+        self._sync()
         if new.save_dir != old.save_dir and self.library_controller is not None:
             self.library_controller.set_clips_dir(new.save_dir)
         self.refresh()
@@ -274,6 +316,8 @@ class HindsightApp(QObject):
         self.library_window.show("settings")
 
     def retry(self) -> None:
+        if self.paused or self._waiting():
+            return
         log.info("Retrying the replay buffer.")
         self.recorder.start()
 
@@ -293,16 +337,69 @@ class HindsightApp(QObject):
             buffer_seconds=self.settings.buffer_seconds,
             hotkey=self.hotkey_text,
             error=self.recorder.error,
+            paused=self.paused,
+            waiting=self._waiting(),
+            unfocused=self.settings.only_games and self.tracker.game is not None and not self.tracker.focused,
+            problem=self.watch_problem,
         )
         if self.tray is not None:
             self.tray.update(view)
         if self.library_controller is not None:
             self.library_controller.set_status(
                 view.status,
-                self.recorder.state in (State.RUNNING, State.SAVING),
+                self.recorder.state in (State.RUNNING, State.SAVING) and view.status != "Game not in focus",
                 self.hotkey_text,
                 self.settings.buffer_seconds,
             )
+
+    # ---- pause and "only while gaming" ----
+
+    def _waiting(self) -> bool:
+        return self.settings.only_games and self.tracker.game is None
+
+    def _sync(self) -> None:
+        """Start or stop the buffer to match the pause toggle and the game."""
+        if self._started:
+            state = self.recorder.state
+            if self.paused or self._waiting():
+                if state in (State.STARTING, State.RUNNING):
+                    self.recorder.stop()
+            elif state == State.STOPPED:
+                self.recorder.start()
+        self.refresh()
+
+    def _set_watching(self, on: bool) -> None:
+        self.tracker.reset()
+        self.watch_problem = ""
+        if on:
+            self._focus_timer.start()
+            self.detector.watch(self._on_focus, self._on_watch_problem)
+        else:
+            self._focus_timer.stop()
+            self.detector.unwatch()
+        self._sync()
+
+    def _on_focus(self, window, game) -> None:
+        before = self.tracker.game
+        self.watch_problem = ""
+        self.tracker.window(window, game, time.monotonic())
+        if self.tracker.game is not None and self.tracker.game != before:
+            log.info("Game running: %s", self.tracker.game.name)
+        self._sync()
+
+    def _focus_tick(self) -> None:
+        had_game = self.tracker.game is not None
+        self.tracker.tick(time.monotonic())
+        if had_game and self.tracker.game is None:
+            log.info("The game closed.")
+        self._sync()
+
+    def _on_watch_problem(self, message: str) -> None:
+        if message != self.watch_problem:
+            self.watch_problem = message
+            log.warning("Can't detect games: %s", message)
+            self.notifier.show(notify.games_unavailable(message))
+        self.refresh()
 
     # ---- events ----
 
@@ -334,6 +431,21 @@ class HindsightApp(QObject):
         game = self._game if isinstance(self._game, games.Game) else None
         self._game = None
         self._saved_path = None
+        gaps, saved_at = self._gaps
+        self._gaps = ([], 0.0)
+        seconds = self.recorder.buffered_seconds()
+        if not gaps:
+            self._finish_store(path, game, seconds)
+            return
+
+        def masked(clip: Path, error: str) -> None:
+            if error:
+                self.notifier.show(notify.mask_failed(error))
+            self._finish_store(clip, game, seconds)
+
+        self.masker.run(path, lambda duration: clip_ranges(gaps, saved_at, duration), masked)
+
+    def _finish_store(self, path: Path, game: games.Game | None, seconds: int | None) -> None:
         if game is not None and self.settings.game_folders:
             path = move_to_game_folder(path, self.settings.save_dir, game.name)
         if self.library_controller is not None:
@@ -342,7 +454,7 @@ class HindsightApp(QObject):
         self._flash_timer.start()
         self.refresh()
         self.notifier.show(
-            notify.clip_saved(path, self.recorder.buffered_seconds(), game.name if game else None),
+            notify.clip_saved(path, seconds, game.name if game else None),
             self._on_clip_action,
         )
         self.clipStored.emit(str(path))

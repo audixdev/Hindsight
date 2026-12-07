@@ -322,3 +322,32 @@ callDBus("{service}", "{path}", "{interface}", "ReportActiveWindow",
 
 def kwin_script(token: str, service: str, path: str, interface: str) -> str:
     return KWIN_SCRIPT.format(token=token, service=service, path=path, interface=interface)
+
+
+# Stays loaded while "only buffer while gaming" is on: reports every focus change.
+KWIN_WATCH_SCRIPT = """// Written by Hindsight: report the focused window whenever it changes.
+let current = null;
+function report() {{
+    const w = workspace.activeWindow;
+    callDBus("{service}", "{path}", "{interface}", "ReportActiveWindow",
+             "{token}",
+             w ? String(w.pid) : "0",
+             w ? String(w.resourceClass) : "",
+             w ? String(w.caption) : "",
+             w ? String(w.fullScreen) : "false");
+}}
+function follow() {{
+    if (current) {{
+        try {{ current.fullScreenChanged.disconnect(report); }} catch (e) {{}}
+    }}
+    current = workspace.activeWindow;
+    if (current) current.fullScreenChanged.connect(report);
+    report();
+}}
+workspace.windowActivated.connect(follow);
+follow();
+"""
+
+
+def kwin_watch_script(token: str, service: str, path: str, interface: str) -> str:
+    return KWIN_WATCH_SCRIPT.format(token=token, service=service, path=path, interface=interface)

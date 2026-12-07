@@ -119,6 +119,9 @@ class Settings:
     sound_volume: int = 60  # percent
     # Put clips into <save_dir>/<game>/ when Hindsight recognises the game.
     game_folders: bool = True
+    # Run the replay buffer only while a game is running, and hide the parts of
+    # clips where the game didn't have focus.
+    only_games: bool = False
     # Command line only (--no-hotkey), never saved.
     use_global_shortcut: bool = True
 

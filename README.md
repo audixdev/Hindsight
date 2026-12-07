@@ -31,6 +31,8 @@ You only know a moment was worth saving after it happens. Tools like [Medal](htt
 
 - **Replay buffer.** The last 30 seconds (up to 5 minutes) are always recorded in the background, GPU-encoded so it doesn't cost you frames.
 - **One key to save.** Press <kbd>F8</kbd> and the buffer becomes a clip. You get a sound and a notification, and your game keeps focus.
+- **Pause when you want.** Stop recording from the tray for a private moment or to save battery, without quitting.
+- **Only while gaming.** Optionally run the buffer only while a game is running. Alt-tabbed parts of a clip show "Game not in focus" instead of your screen.
 - **Sorted by game.** Clips land in a folder named after the game you were playing: Steam (native and Proton), Lutris, Heroic, Bottles, Wine and other full-screen games.
 - **Clip library.** Browse, play, rename and delete clips, and filter by game.
 - **Frame-accurate trims.** Cut a clip down to the good part without touching the original.
@@ -138,11 +140,26 @@ Clips from anything else, like a browser, stay in the main folder. On Plasma, Hi
 </details>
 
 <details>
+<summary><b>Pause and "only while gaming"</b></summary>
+
+**Pause buffer** in the tray menu stops recording; untick it to start again. What was in the buffer is gone, and Hindsight records again the next time it starts. A save that's already running finishes first.
+
+**Only while gaming** (Settings → Replay buffer, off by default) starts the buffer when a game gets focus and stops it about 10 seconds after the game closes. It needs KDE Plasma, which tells Hindsight which window has focus. Games are recognised the same way as for game folders, so a windowed game that didn't come from Steam, Lutris, Heroic, Bottles or Wine isn't noticed. With the portal capture, Plasma asks which screen to share the first time only.
+
+While you're alt-tabbed the buffer keeps running and the tray says *Game not in focus*. When you save, those parts of the clip are covered with a card, plus about a second before each one. Keep in mind:
+
+- Audio is not removed: desktop sound and your microphone are still in the clip.
+- If you hold the window switcher open for more than a second, it can show up in the clip.
+- Covering re-encodes the clip on the CPU, so it takes a few more seconds to appear. If it fails, you keep the uncovered clip and Hindsight tells you.
+
+</details>
+
+<details>
 <summary><b>Settings</b></summary>
 
 Open Settings from the sliders icon in the library or *Settings…* in the tray menu. Changes apply right away and are saved to `~/.config/hindsight/settings.json`.
 
-- **Replay buffer:** length (15 seconds to 5 minutes), quality, frame rate, and which screen to record. Changing these restarts the buffer, so what's in it is lost.
+- **Replay buffer:** only while gaming, length (15 seconds to 5 minutes), quality, frame rate, and which screen to record. Changing any of the last four restarts the buffer, so what's in it is lost.
 - **Audio:** desktop audio and microphone on or off, and which device each records.
 - **Clips:** the save folder (the library follows it), and whether clips go into a folder per game.
 - **Save clip shortcut:** shows the key and opens your desktop's shortcut settings. The desktop owns the key, so that's where it's changed (System Settings → Keyboard → Shortcuts → Hindsight).
@@ -153,7 +170,7 @@ Open Settings from the sliders icon in the library or *Settings…* in the tray 
 <details>
 <summary><b>Tray and notifications</b></summary>
 
-The tray icon shows the buffer's state: ⏪ in the eye while it's running, an amber badge for a moment after a save, and a red badge when the buffer has stopped. Left-click opens the library. The menu has Open library, Save clip, Open clips folder, Settings, Quit and, after an error, Retry.
+The tray icon shows the buffer's state: ⏪ in the eye while it's running, an amber badge for a moment after a save, a pause symbol while paused, and a red badge when the buffer has stopped. Left-click opens the library. The menu has Open library, Save clip, Pause buffer, Open clips folder, Settings, Quit and, after an error, Retry.
 
 Every save shows a "Clip saved" notification; click it to open the clip, or use Show in folder. Failed saves, a stopped buffer and shortcut problems are notifications too.
 
@@ -228,8 +245,10 @@ When run from source, Plasma lists the shortcut under `io.github.audixdev.Hindsi
 - [x] **Milestone 6: settings.** Buffer length, quality, audio sources, save folder, hotkey, and a save sound
 - [x] **Milestone 7: packaging.** NixOS package and module, and a `.deb` for Debian and Ubuntu
 - [x] **Milestone 8: games.** Per-game folders and auto-detected game names
+- [x] **Milestone 9: pause.** Pause the replay buffer from the tray
+- [x] **Milestone 10: only while gaming.** Buffer only while a game runs, and hide the tabbed-out parts of clips
 
-**0.1.0 is the first release**, covering all of the above.
+**0.1.0 was the first release**, with milestones 1 to 8. **0.2.0** adds 9 and 10.
 
 ## Contributing
 

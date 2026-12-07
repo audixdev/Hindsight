@@ -32,6 +32,7 @@ KEYS = {
     "soundEnabled": "sound_enabled",
     "soundVolume": "sound_volume",
     "gameFolders": "game_folders",
+    "onlyGames": "only_games",
 }
 
 QUALITY_LABELS = {"medium": "Medium", "high": "High", "very_high": "Very high", "ultra": "Ultra"}
