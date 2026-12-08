@@ -64,6 +64,7 @@ def thumbnail_command(src: Path, dst: Path, at: float, binary: str = "ffmpeg") -
         binary,
         "-y",
         "-v", "error",
+        "-threads", "1",  # a game may be running
         "-ss", str(at),
         "-i", str(src),
         "-frames:v", "1",
@@ -117,6 +118,7 @@ class MediaWorker(QObject):
     def _next(self) -> None:
         if not self._queue:
             self._current = None
+            self._process = None  # it's being deleted
             return
         self._current = self._queue.popleft()
         self._step = "probe"
@@ -140,6 +142,7 @@ class MediaWorker(QObject):
         proc, current = self._process, self._current
         if proc is None or current is None or self.sender() is not proc:
             return
+        proc.deleteLater()
         clip_id, path = current
         if self._step == "probe":
             self._info = parse_probe(bytes(proc.readAllStandardOutput().data()).decode(errors="replace"))

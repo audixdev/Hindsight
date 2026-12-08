@@ -31,7 +31,8 @@ def test_background_is_a_game_frame():
 def white_clip(path):
     subprocess.run(
         ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=white:s=320x180:r=10:d=4",
-         "-f", "lavfi", "-i", "sine=d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)],
+         "-f", "lavfi", "-i", "sine=d=4", "-c:v", "libx264", "-g", "10", "-keyint_min", "10", "-sc_threshold", "0",
+         "-pix_fmt", "yuv420p", "-c:a", "aac", str(path)],
         check=True,
     )  # fmt: skip
 
@@ -66,9 +67,10 @@ def test_the_rest_of_the_video_is_copied_untouched(qapp, tmp_path, wait_until):
     before = video_frames(clip)
     assert mask(clip, [(4.5, 5.5)], wait_until) == (clip, "")
     after = video_frames(clip)
-    assert len(after) == len(before)
-    assert after[:40] == before[:40] and after[60:] == before[60:]
-    assert after[50] != before[50]
+    # The two seconds from keyframe to keyframe became 8 still frames.
+    assert len(after) == len(before) - 20 + 8
+    assert after[:40] == before[:40] and after[48:] == before[60:]
+    assert not set(after[40:48]) & set(before)
     for at in (4.1, 5.0, 5.6, 5.9, 6.0, 8.3):  # seeking must work everywhere
         seek = subprocess.run(
             ["ffmpeg", "-v", "error", "-ss", str(at), "-i", str(clip), "-frames:v", "2", "-f", "null", "-"],
@@ -102,6 +104,23 @@ def test_failure_keeps_the_original(qapp, tmp_path, wait_until):
     clip.write_bytes(b"not a video")
     path, error = mask(clip, [(0, 1)], wait_until)
     assert path == clip and error and clip.read_bytes() == b"not a video"
+
+
+@needs_ffmpeg
+def test_clips_are_covered_one_at_a_time(qapp, tmp_path, wait_until):
+    first, second = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    white_clip(first)
+    white_clip(second)
+    done = []
+    masker = Masker()
+    for clip in (first, second):
+        masker.run(clip, lambda d: [(1.0, 2.0)], lambda *a: done.append(a))
+    # The waiting one is hidden too, and nothing has started on it.
+    assert second.with_name("b.mp4.unmasked").exists() and not second.exists()
+    assert not (tmp_path / ".b.mp4.mask").exists()
+    assert wait_until(lambda: len(done) == 2, timeout=60)
+    assert done == [(first, ""), (second, "")] and not masker.busy
+    assert 60 < corner(second, 1.5) < 190
 
 
 @needs_ffmpeg

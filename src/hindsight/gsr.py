@@ -17,6 +17,9 @@ from pathlib import Path
 from hindsight.settings import Settings
 
 BINARY = "gpu-screen-recorder"
+# Seconds between keyframes. Covering tabbed-out parts (mask.py) works in whole
+# keyframe stretches, so this is how much extra it may hide on each side.
+KEYINT = 1
 
 # Marker the save hook prints. gpu-screen-recorder runs the -sc script after a
 # save with "<file path> <type>"; the script inherits gpu-screen-recorder's
@@ -257,6 +260,7 @@ def build_command(
         "-q", settings.quality,
         "-r", str(settings.buffer_seconds),
         "-replay-storage", "ram",
+        "-keyint", str(KEYINT),
         "-cursor", "yes" if settings.show_cursor else "no",
     ]  # fmt: skip
     cmd += audio_args(settings)

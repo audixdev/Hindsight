@@ -145,6 +145,10 @@ class Tray(QObject):
         self._save.setText(f"Save clip\t{hotkey}" if hotkey else "Save clip")
 
     def update(self, view: TrayView) -> None:
+        # Called every couple of seconds while watching for games: only a real
+        # change is worth making Plasma redraw.
+        if view == self._view:
+            return
         self._view = view
         self._status.setText(view.status)
         self._save.setEnabled(view.can_save)

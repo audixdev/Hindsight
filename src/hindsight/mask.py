@@ -2,13 +2,15 @@
 """Cover the tabbed-out parts of a saved clip with a "Game not in focus" card:
 the last game frame, blurred, with a pause mark and the words.
 
-Only the 2-second stretches (keyframe to keyframe) that touch a covered part
-are re-encoded; the rest of the video and all audio are copied, so it takes
-about a second. The pieces are MPEG-TS with their original timestamps, which
-can simply be joined byte for byte. If that isn't possible (not H.264, say) the
-whole video is re-encoded instead.
+No game video is decoded or re-encoded: a game is usually running, and that
+cost it frames. Whole stretches from one keyframe to the next (a second, see
+gsr.KEYINT) that touch a covered part are swapped for the still card, at a few
+frames a second; the rest of the video and all audio are copied. So up to a
+second more than asked is covered on each side. The pieces are MPEG-TS with
+their original timestamps, which can simply be joined byte for byte. If that
+isn't possible (not H.264, say) the whole video is re-encoded instead.
 
-While it runs, the original is renamed to <name>.unmasked so the library doesn't
+While it waits and runs, the original is renamed to <name>.unmasked so the library doesn't
 pick it up. If masking fails, the original comes back and the caller is told.
 """
 
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -36,6 +39,19 @@ TEXT = "Game not in focus"
 Done = Callable[[Path, str], None]  # the clip's path, and "" or why it wasn't masked
 
 
+_font_family: str | None = None
+
+
+def _heading_family(brand: Path) -> str:
+    """Space Grotesk, registered with Qt once, not for every card."""
+    global _font_family
+    if _font_family is None:
+        font_id = QFontDatabase.addApplicationFont(str(brand / "fonts" / "SpaceGrotesk-Variable.ttf"))
+        families = QFontDatabase.applicationFontFamilies(font_id)
+        _font_family = families[0] if families else ""
+    return _font_family
+
+
 def render_card(path: Path, width: int, height: int, background: Path | None = None) -> bool:
     """The card as a PNG. `background` is an already blurred frame, if there is one."""
     colors = {"bg": "#0B0C0F", "ink": "#F5F6F8", "accent": "#FFB020"}
@@ -43,9 +59,7 @@ def render_card(path: Path, width: int, height: int, background: Path | None = N
     try:
         brand = brand_dir()
         colors.update(theme_from_tokens(json.loads((brand / "tokens.json").read_text())))
-        font_id = QFontDatabase.addApplicationFont(str(brand / "fonts" / "SpaceGrotesk-Variable.ttf"))
-        families = QFontDatabase.applicationFontFamilies(font_id)
-        family = families[0] if families else ""
+        family = _heading_family(brand)
         icon = (brand / "svg" / "ui" / "pause.svg").read_text()
     except (OSError, ValueError, KeyError, TypeError, MissingAssets) as e:
         log.debug("Plain card, brand assets not read: %s", e)
@@ -91,6 +105,11 @@ def render_card(path: Path, width: int, height: int, background: Path | None = N
     return image.save(str(path), "PNG")
 
 
+# Left alone, ffmpeg takes every core, and a running game stutters.
+_THREADS = ["-threads", "2"]
+_FILTER_THREADS = ["-filter_complex_threads", "1"]
+
+
 def background_time(start: float, end: float, duration: float) -> float | None:
     """Which frame goes behind a card: the last one before the covered part, or
     the first one after it if the clip starts covered. None if all is covered
@@ -105,12 +124,12 @@ def background_time(start: float, end: float, duration: float) -> float | None:
 def frame_command(src: Path, dst: Path, at: float, width: int, height: int, binary: str = "ffmpeg") -> list[str]:
     # Shrinking first makes the blur both stronger and much cheaper.
     blur = f"scale={max(2, width // 8)}:{max(2, height // 8)},gblur=sigma=5,scale={width}:{height}:flags=bicubic"
-    return [binary, "-v", "error", "-nostdin", "-y", "-ss", f"{at:.3f}", "-i", str(src),
+    return [binary, "-v", "error", "-nostdin", "-y", *_THREADS, "-ss", f"{at:.3f}", "-i", str(src),
             "-frames:v", "1", "-vf", blur, str(dst)]  # fmt: skip
 
 
 def plan_segments(keyframes: list[float], ranges: Gaps, duration: float) -> list[tuple[float, float, bool]]:
-    """(start, end, re-encode) pieces on keyframes, neighbours of a kind merged."""
+    """(start, end, covered) pieces on keyframes, neighbours of a kind merged."""
     edges = [*keyframes, max(duration, keyframes[-1] + 0.001)]
     pieces: list[tuple[float, float, bool]] = []
     for start, end in zip(edges, edges[1:]):
@@ -133,7 +152,7 @@ def _filter(cards: list[tuple[float, float, Path]]) -> tuple[list[str], str]:
     return inputs, ";".join(chain)
 
 
-_X264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-bf", "0",
+_X264 = ["-c:v", "libx264", *_THREADS, "-preset", "superfast", "-crf", "18", "-pix_fmt", "yuv420p", "-bf", "0",
          # No extra keyframes where the card appears or goes: ones that aren't
          # IDR get marked as seek points anyway, and seeking there shows gray.
          "-sc_threshold", "0"]
@@ -148,11 +167,18 @@ def split_command(src: Path, folder: Path, cuts: list[float], binary: str = "ffm
             "-f", "segment", "-segment_times", times, "-segment_format", "mpegts", str(folder / "%03d.ts")]  # fmt: skip
 
 
-def segment_command(src: Path, dst: Path, cards: list[tuple[float, float, Path]], binary: str = "ffmpeg") -> list[str]:
-    inputs, graph = _filter(cards)
-    return [binary, "-v", "error", "-nostdin", "-y", "-copyts", "-i", str(src), *inputs,
-            "-filter_complex", graph, "-map", "[v]", "-fps_mode", "passthrough",
-            *_X264, *_TS, str(dst)]  # fmt: skip
+CARD_FPS = 4  # it's a still picture
+
+
+def card_command(card: Path, dst: Path, start: float, duration: float, binary: str = "ffmpeg") -> list[str]:
+    """The card as a piece of video that takes the place of `duration` seconds at `start`."""
+    # Tagged like gpu-screen-recorder's video (BT.709, limited range), so the
+    # colours don't shift where the pieces meet.
+    colors = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+    return [binary, "-v", "error", "-nostdin", "-y", "-loop", "1", "-framerate", str(CARD_FPS), "-i", str(card),
+            "-vf", colors, "-frames:v", str(max(1, math.ceil(duration * CARD_FPS - 0.01))), *_X264,
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+            "-output_ts_offset", f"{start:.6f}", *_TS, str(dst)]  # fmt: skip
 
 
 def _container(container: str) -> list[str]:
@@ -170,7 +196,7 @@ def full_command(
 ) -> list[str]:
     """Re-encode everything: for clips that can't be spliced."""
     inputs, graph = _filter(cards)
-    return [binary, "-v", "error", "-nostdin", "-y", "-i", str(src), *inputs,
+    return [binary, "-v", "error", "-nostdin", "-y", *_FILTER_THREADS, *_THREADS, "-i", str(src), *inputs,
             "-filter_complex", graph, "-map", "[v]", "-map", "0:a?",
             *_X264, "-c:a", "copy", *_container(container), str(dst)]  # fmt: skip
 
@@ -188,7 +214,10 @@ class _Job:
 class Masker(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._jobs: list[_Job] = []
+        self._jobs: list[_Job] = []  # the first one is running, the rest wait
+        self._stopping = False
+        nice = shutil.which("nice")
+        self._low_priority = [nice, "-n", "19"] if nice else []
 
     @property
     def busy(self) -> bool:
@@ -198,6 +227,18 @@ class Masker(QObject):
         """Calls `done` once. `ranges_for` maps the clip's length to what to cover."""
         job = _Job(path, ranges_for, done)
         self._jobs.append(job)
+        # Hidden at once, even while it waits: it still shows the desktop.
+        held = path.with_name(f"{path.name}.unmasked")
+        try:
+            path.rename(held)
+        except OSError as e:
+            self._finish(job, e.strerror or str(e))
+            return
+        job.held = held
+        if self._jobs[0] is job:
+            self._start(job)
+
+    def _start(self, job: _Job) -> None:
         ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
         if not (ffmpeg and ffprobe):
             self._finish(job, "ffmpeg isn't installed.")
@@ -207,12 +248,14 @@ class Masker(QObject):
 
     def stop(self) -> None:
         """Quitting: give every unfinished clip its original back."""
+        self._stopping = True
         for job in list(self._jobs):
             if job.process is not None:
                 job.process.finished.disconnect()
                 job.process.kill()
                 job.process.waitForFinished(1000)
             self._finish(job, "Hindsight quit before it was done.")
+        self._stopping = False
 
     def _advance(self, job: _Job, steps, result) -> None:
         """Run the next command `steps` asks for, and hand it the result."""
@@ -230,6 +273,11 @@ class Masker(QObject):
         def finished(code: int, _status) -> None:
             out = bytes(proc.readAllStandardOutput().data()).decode(errors="replace")
             err = bytes(proc.readAllStandardError().data()).decode(errors="replace")
+            # Free it, or every step of every save leaves a process object behind.
+            # Disconnect first: deleting one with closures attached crashes PySide.
+            proc.finished.disconnect()
+            proc.errorOccurred.disconnect()
+            proc.deleteLater()
             self._advance(job, steps, (code, out, err))
 
         def error(kind) -> None:
@@ -238,12 +286,13 @@ class Masker(QObject):
 
         proc.finished.connect(finished)
         proc.errorOccurred.connect(error)
-        proc.start(command[0], command[1:])
+        full = [*self._low_priority, *command]
+        proc.start(full[0], full[1:])
 
     def _steps(self, job: _Job, ffmpeg: str, ffprobe: str):
         """Yields commands, receives (exit code, stdout, stderr), returns "" or an error."""
         code, out, err = yield [ffprobe, "-v", "error", "-print_format", "json", "-show_entries",
-                                "format=duration:stream=codec_type,codec_name,width,height", str(job.path)]  # fmt: skip
+                                "format=duration:stream=codec_type,codec_name,width,height", str(job.held)]  # fmt: skip
         info = parse_probe(out)
         if code != 0 or not (info.duration and info.width and info.height):
             return f"Couldn't read the clip. {err.strip()}".strip()
@@ -255,9 +304,7 @@ class Masker(QObject):
         name = job.path.name
         job.work = job.path.with_name(f".{name}.mask")
         job.work.mkdir(exist_ok=True)
-        held = job.path.with_name(f"{name}.unmasked")
-        job.path.rename(held)
-        job.held = held
+        held = job.held
         log.info("Hiding %d tabbed-out part(s) of %s.", len(ranges), name)
 
         cards = []
@@ -291,7 +338,7 @@ class Masker(QObject):
         return ""
 
     def _splice(self, work, src, dst, cards, duration, container, ffmpeg, ffprobe):
-        """Re-encode only around the cards. False if that didn't work out."""
+        """Swap the covered stretches for the card. False if that didn't work out."""
         code, out, _ = yield [ffprobe, "-v", "error", "-select_streams", "v:0",
                               "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", str(src)]  # fmt: skip
         keyframes = []
@@ -314,8 +361,8 @@ class Masker(QObject):
             code, _, _ = yield split_command(src, work, [p[0] for p in pieces[1:]], ffmpeg)
         if code != 0 or not all(f.is_file() for f in files):
             return False
-        # MPEG-TS doesn't start at zero (1.4 s by default), and the re-encoded
-        # pieces keep those timestamps, so the card times move along.
+        # MPEG-TS doesn't start at zero (1.4 s by default), and the card pieces
+        # have to fit in between, so their timestamps move along.
         code, out, _ = yield [ffprobe, "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", str(files[0])]
         try:
             offset = float(out.strip())
@@ -325,8 +372,8 @@ class Masker(QObject):
             if not covered:
                 continue
             encoded = work / f"card{n:03d}.ts"
-            here = [(a + offset, b + offset, card) for a, b, card in cards if a < end and b > start]
-            code, _, _ = yield segment_command(files[n], encoded, here, ffmpeg)
+            card = next(card for a, b, card in cards if a < end and b > start)
+            code, _, _ = yield card_command(card, encoded, start + offset, end - start, ffmpeg)
             if code != 0:
                 return False
             files[n] = encoded
@@ -341,6 +388,7 @@ class Masker(QObject):
     def _finish(self, job: _Job, error: str) -> None:
         if job not in self._jobs:
             return
+        was_running = self._jobs[0] is job
         self._jobs.remove(job)
         path = job.path
         if job.held is not None and job.held.exists():
@@ -354,3 +402,5 @@ class Masker(QObject):
         if error:
             log.error("Couldn't hide the tabbed-out parts of %s: %s", path.name, error)
         job.done(path, error)
+        if was_running and self._jobs and not self._stopping:
+            self._start(self._jobs[0])

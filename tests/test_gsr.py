@@ -116,6 +116,7 @@ def test_default_command():
     assert _value(cmd, "-k") == "h264"
     assert _value(cmd, "-f") == "60"
     assert _value(cmd, "-replay-storage") == "ram"
+    assert _value(cmd, "-keyint") == "1"
     assert _value(cmd, "-a") == "default_output"  # desktop audio on, mic off
     assert _value(cmd, "-ac") == "aac"
     assert _value(cmd, "-sc") == "/run/h/on-save.sh"
