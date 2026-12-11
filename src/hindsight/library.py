@@ -2,7 +2,7 @@
 """The clip library: an SQLite index of the clips folder.
 
 The files are the truth. The database adds what's slow to work out (duration,
-resolution, thumbnail) and what the files can't hold (later: game names).
+resolution, thumbnail) and what the files can't hold (game, favourite, note).
 `sync()` brings it in line with the folder, so clips added or deleted outside
 Hindsight show up correctly.
 """
@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 VIDEO_SUFFIXES = (".mp4", ".mkv")
 SKIPPED_FOLDERS = {"shared"}  # shareable copies, not clips
 MAX_TITLE_LENGTH = 200
+MAX_NOTE_LENGTH = 200
 
 SCHEMA = [
     # version 1
@@ -38,6 +39,11 @@ SCHEMA = [
         game        TEXT
     );
     CREATE INDEX clips_created ON clips (created_at DESC);
+    """,
+    # version 2: favourites and notes
+    """
+    ALTER TABLE clips ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE clips ADD COLUMN note TEXT NOT NULL DEFAULT '';
     """,
 ]
 
@@ -58,6 +64,8 @@ class Clip:
     size: int | None = None
     thumbnail: Path | None = None
     game: str | None = None
+    favourite: bool = False
+    note: str = ""
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Clip:
@@ -72,6 +80,8 @@ class Clip:
             size=row["size"],
             thumbnail=Path(row["thumbnail"]) if row["thumbnail"] else None,
             game=row["game"],
+            favourite=bool(row["favourite"]),
+            note=row["note"],
         )
 
 
@@ -91,6 +101,14 @@ def clean_title(title: str) -> str:
     if len(title) > MAX_TITLE_LENGTH:
         raise LibraryError(f"The name can be at most {MAX_TITLE_LENGTH} characters.")
     return title
+
+
+def clean_note(note: str) -> str:
+    """A short, single-line note. Empty clears it."""
+    note = " ".join(note.split())
+    if len(note) > MAX_NOTE_LENGTH:
+        raise LibraryError(f"The note can be at most {MAX_NOTE_LENGTH} characters.")
+    return note
 
 
 def move_to_trash(path: Path) -> bool:
@@ -234,6 +252,20 @@ class Library:
             self._db.execute(
                 "UPDATE clips SET path = ?, title = ? WHERE id = ?", (str(new_path), title, clip_id)
             )
+        return self.get(clip_id)
+
+    def set_favourite(self, clip_id: int, favourite: bool) -> Clip:
+        return self._update(clip_id, "favourite", int(bool(favourite)))
+
+    def set_note(self, clip_id: int, note: str) -> Clip:
+        """Raises LibraryError if the note is too long."""
+        return self._update(clip_id, "note", clean_note(note))
+
+    def _update(self, clip_id: int, column: str, value) -> Clip:
+        with self._db:
+            cur = self._db.execute(f"UPDATE clips SET {column} = ? WHERE id = ?", (value, clip_id))
+        if cur.rowcount == 0:
+            raise LibraryError("That clip is no longer in the library.")
         return self.get(clip_id)
 
     def games(self) -> list[str]:

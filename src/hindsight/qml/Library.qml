@@ -64,6 +64,16 @@ ApplicationWindow {
         actionClip = library.clip(id)
         deleteDialog.open()
     }
+    function askNote(id) {
+        actionClip = library.clip(id)
+        noteDialog.open()
+    }
+    function toggleFavourite(id) {
+        const clip = library.clip(id)
+        const err = library.setFavourite(id, !clip.favourite)
+        if (err) { showToast("Couldn't change favourites", err); return }
+        if (currentClip === id) player.clip = library.clip(id)
+    }
 
     onClosing: player.stop()   // the window only hides; Hindsight keeps running in the tray
 
@@ -115,23 +125,14 @@ ApplicationWindow {
                 font.variableAxes: { "wght": 600 }  // variable font
             }
             Label {
-                text: (library.gameFilter !== "" ? clips.count + " of " + library.totalCount
-                                                 : clips.count) + (library.totalCount === 1 ? " clip" : " clips")
+                text: (library.filtered ? clips.count + " of " + library.totalCount
+                                        : clips.count) + (library.totalCount === 1 ? " clip" : " clips")
                 color: theme.inkMuted
                 font.family: "JetBrains Mono"
                 font.pixelSize: 13
                 Layout.alignment: Qt.AlignBaseline
             }
             Item { Layout.fillWidth: true }
-            HCombo {
-                visible: library.games.length > 0 && !win.showSettings && win.currentClip < 0
-                implicitWidth: 200
-                model: [{ "value": "", "label": "All games" }].concat(
-                           library.games.map(g => ({ "value": g, "label": g })))
-                current: library.gameFilter
-                onPicked: (v) => library.setGameFilter(v)
-                Accessible.name: "Show clips from"
-            }
             StatusPill {}
             HButton {
                 text: "Open folder"
@@ -154,11 +155,94 @@ ApplicationWindow {
         anchors.fill: parent
         currentIndex: win.showSettings ? 2 : win.currentClip < 0 ? 0 : 1
 
-        Item {
+        ColumnLayout {
+          spacing: 0
+
+          // Search, favourites, game and sort
+          RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 24
+            Layout.rightMargin: 24
+            Layout.topMargin: 16
+            visible: library.totalCount > 0
+            spacing: 8
+
+            TextField {
+                id: searchField
+                Layout.fillWidth: true
+                Layout.maximumWidth: 360
+                implicitHeight: 36
+                leftPadding: 38
+                placeholderText: "Search names, games and notes"
+                color: theme.ink
+                placeholderTextColor: theme.inkFaint
+                selectionColor: theme.accent
+                selectedTextColor: theme.onAccent
+                onTextEdited: library.setQuery(text)
+                Keys.onEscapePressed: {
+                    if (text !== "") { text = ""; library.setQuery("") }
+                    else grid.forceActiveFocus()
+                }
+                Keys.onDownPressed: grid.forceActiveFocus()
+                Accessible.name: "Search clips"
+                Connections {
+                    target: library
+                    function onFilterChanged() {
+                        if (searchField.text !== library.query) searchField.text = library.query
+                    }
+                }
+                ColorImage {
+                    x: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: theme.brandDir + "/svg/ui/search.svg"
+                    sourceSize.width: 18
+                    sourceSize.height: 18
+                    color: theme.inkMuted
+                }
+                background: Rectangle {
+                    radius: 8
+                    color: theme.surfaceSunken
+                    border.width: searchField.activeFocus ? 2 : 1
+                    border.color: searchField.activeFocus ? theme.focusRing : theme.lineStrong
+                }
+            }
+            HButton {
+                text: "Favourites"
+                iconName: checked ? "star-filled" : "star"
+                checkable: true
+                checked: library.favouritesOnly
+                onToggled: library.setFavouritesOnly(checked)
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: "Show only starred clips"
+            }
+            Item { Layout.fillWidth: true }
+            HCombo {
+                visible: library.games.length > 0
+                implicitWidth: 200
+                model: [{ "value": "", "label": "All games" }].concat(
+                           library.games.map(g => ({ "value": g, "label": g })))
+                current: library.gameFilter
+                onPicked: (v) => library.setGameFilter(v)
+                Accessible.name: "Show clips from"
+            }
+            HCombo {
+                implicitWidth: 170
+                model: library.sorts
+                current: library.sort
+                onPicked: (v) => library.setSort(v)
+                Accessible.name: "Sort clips"
+            }
+          }
+
+          Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
             // Empty library
             Column {
                 anchors.centerIn: parent
-                visible: clips.count === 0
+                visible: library.totalCount === 0
                 spacing: 12
                 width: Math.min(parent.width - 48, 420)
 
@@ -188,6 +272,37 @@ ApplicationWindow {
                 }
             }
 
+            // Nothing matches the search or filters
+            Column {
+                anchors.centerIn: parent
+                visible: library.totalCount > 0 && clips.count === 0
+                spacing: 12
+                width: Math.min(parent.width - 48, 420)
+                Label {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "No matching clips"
+                    color: theme.ink
+                    font.family: "Space Grotesk"
+                    font.pixelSize: 24
+                    font.weight: Font.DemiBold
+                    font.variableAxes: { "wght": 600 }  // variable font
+                }
+                Label {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    color: theme.inkMuted
+                    text: library.favouritesOnly && library.query.trim() === "" && library.gameFilter === ""
+                          ? "Star a clip to add it to your favourites."
+                          : "Try another search, or show all clips."
+                }
+                HButton {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Show all clips"
+                    onClicked: library.clearFilters()
+                }
+            }
+
             GridView {
                 id: grid
                 anchors.fill: parent
@@ -199,13 +314,14 @@ ApplicationWindow {
                 boundsBehavior: Flickable.StopAtBounds
                 readonly property int columns: Math.max(1, Math.floor(width / 280))
                 cellWidth: Math.floor(width / columns)
-                cellHeight: Math.round((cellWidth - 32) * 9 / 16) + 82
+                cellHeight: Math.round((cellWidth - 32) * 9 / 16) + 100
                 model: clips
                 delegate: ClipCard {
                     width: grid.cellWidth
                     height: grid.cellHeight
                     focus: GridView.isCurrentItem
                     onOpen: win.openClip(clipId)
+                    onFavouriteToggled: win.toggleFavourite(clipId)
                     onMenuRequested: (x, y) => {
                         win.actionClip = library.clip(clipId)
                         clipMenu.popup(this, x, y)
@@ -213,6 +329,7 @@ ApplicationWindow {
                 }
                 ScrollBar.vertical: ScrollBar {}
             }
+          }
         }
 
         Player {
@@ -220,6 +337,8 @@ ApplicationWindow {
             onBack: win.closePlayer()
             onRenameRequested: win.askRename(player.clip.clipId)
             onDeleteRequested: win.askDelete(player.clip.clipId)
+            onFavouriteRequested: win.toggleFavourite(player.clip.clipId)
+            onNoteRequested: win.askNote(player.clip.clipId)
             onShareRequested: (startMs, endMs) => win.askShare(player.clip.clipId, startMs, endMs)
         }
 
@@ -240,6 +359,14 @@ ApplicationWindow {
         MenuItem {
             text: "Trim…"
             onTriggered: { win.openClip(win.actionClip.clipId); player.startTrim() }
+        }
+        MenuItem {
+            text: win.actionClip.favourite ? "Remove from favourites" : "Add to favourites"
+            onTriggered: win.toggleFavourite(win.actionClip.clipId)
+        }
+        MenuItem {
+            text: win.actionClip.note ? "Edit note…" : "Add note…"
+            onTriggered: win.askNote(win.actionClip.clipId)
         }
         MenuItem { text: "Rename…"; onTriggered: win.askRename(win.actionClip.clipId) }
         MenuItem { text: "Show in folder"; onTriggered: library.showInFolder(win.actionClip.clipId) }
@@ -331,6 +458,69 @@ ApplicationWindow {
             topPadding: 0
             HButton { text: "Rename"; kind: "primary"; onClicked: renameDialog.accept_() }
             HButton { text: "Cancel"; onClicked: renameDialog.close() }
+        }
+    }
+
+    HDialog {
+        id: noteDialog
+        title: "Note"
+        property string error: ""
+        onAboutToShow: {
+            error = ""
+            noteField.text = win.actionClip.note || ""
+            noteField.selectAll()
+            noteField.forceActiveFocus()
+        }
+        function accept_() {
+            const err = library.setNote(win.actionClip.clipId, noteField.text)
+            if (err) { error = err; return }
+            if (win.currentClip === win.actionClip.clipId) player.clip = library.clip(win.currentClip)
+            close()
+        }
+
+        contentItem: Column {
+            spacing: 8
+            TextField {
+                id: noteField
+                width: parent.width
+                maximumLength: 200
+                placeholderText: "What happened in this clip?"
+                color: theme.ink
+                placeholderTextColor: theme.inkFaint
+                selectionColor: theme.accent
+                selectedTextColor: theme.onAccent
+                onAccepted: noteDialog.accept_()
+                background: Rectangle {
+                    implicitHeight: 40
+                    radius: 8
+                    color: theme.surfaceSunken
+                    border.width: noteField.activeFocus ? 2 : 1
+                    border.color: noteField.activeFocus ? theme.focusRing : theme.lineStrong
+                }
+            }
+            Label {
+                width: parent.width
+                visible: noteDialog.error !== ""
+                text: noteDialog.error
+                wrapMode: Text.WordWrap
+                color: theme.accentText
+                font.pixelSize: 12
+            }
+            Label {
+                width: parent.width
+                text: "Search finds clips by their note too. Leave it empty to remove the note."
+                wrapMode: Text.WordWrap
+                color: theme.inkFaint
+                font.pixelSize: 12
+            }
+        }
+        footer: Row {
+            layoutDirection: Qt.RightToLeft
+            spacing: 8
+            padding: 24
+            topPadding: 0
+            HButton { text: "Save"; kind: "primary"; onClicked: noteDialog.accept_() }
+            HButton { text: "Cancel"; onClicked: noteDialog.close() }
         }
     }
 
@@ -577,6 +767,12 @@ ApplicationWindow {
             // error
             HButton { visible: shareDialog.state === "error"; text: "Close"; onClicked: shareDialog.close() }
         }
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: !win.showSettings && win.currentClip < 0 && library.totalCount > 0
+        onActivated: { searchField.forceActiveFocus(); searchField.selectAll() }
     }
 
     // A short confirmation at the bottom of the window.

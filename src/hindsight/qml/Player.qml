@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Plays one clip, and trims it.
 // Space: play/pause, ←/→: 5 s back/forward, M: mute, Esc: back,
-// T: trim, I/O: trim start/end at the playhead, F2: rename, Delete: delete.
+// T: trim, I/O: trim start/end at the playhead, F: favourite, N: note,
+// F2: rename, Delete: delete.
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
@@ -23,6 +24,8 @@ FocusScope {
     signal back()
     signal renameRequested()
     signal deleteRequested()
+    signal favouriteRequested()
+    signal noteRequested()
     signal shareRequested(real startMs, real endMs)
 
     function open(c) {
@@ -74,6 +77,8 @@ FocusScope {
         if (event.key === Qt.Key_M) audio.muted = !audio.muted
         else if (event.key === Qt.Key_Delete) root.deleteRequested()
         else if (event.key === Qt.Key_F2) root.renameRequested()
+        else if (event.key === Qt.Key_F && event.modifiers === Qt.NoModifier) root.favouriteRequested()
+        else if (event.key === Qt.Key_N && event.modifiers === Qt.NoModifier) root.noteRequested()
         else if (event.key === Qt.Key_T && !savingTrim) trimming ? trimming = false : startTrim()
         else if (event.key === Qt.Key_I && trimming) setTrimStart(media.position)
         else if (event.key === Qt.Key_O && trimming) setTrimEnd(media.position)
@@ -112,16 +117,43 @@ FocusScope {
                 iconName: "back"
                 onClicked: root.back()
             }
-            Label {
+            Column {
                 Layout.fillWidth: true
                 Layout.leftMargin: 8
-                text: root.clip.title || ""
-                elide: Text.ElideMiddle
-                color: theme.ink
-                font.family: "Space Grotesk"
-                font.pixelSize: 20
-                font.weight: Font.DemiBold
-                font.variableAxes: { "wght": 600 }  // variable font
+                Label {
+                    width: parent.width
+                    text: root.clip.title || ""
+                    elide: Text.ElideMiddle
+                    color: theme.ink
+                    font.family: "Space Grotesk"
+                    font.pixelSize: 20
+                    font.weight: Font.DemiBold
+                    font.variableAxes: { "wght": 600 }  // variable font
+                }
+                Label {
+                    width: parent.width
+                    visible: text !== ""
+                    text: root.clip.note || ""
+                    elide: Text.ElideRight
+                    color: theme.inkMuted
+                    font.pixelSize: 13
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.noteRequested() }
+                }
+            }
+            HButton {
+                iconName: root.clip.favourite ? "star-filled" : "star"
+                checked: !!root.clip.favourite
+                onClicked: root.favouriteRequested()
+                Accessible.name: root.clip.favourite ? "Remove from favourites" : "Add to favourites"
+                ToolTip.visible: hovered
+                ToolTip.text: (root.clip.favourite ? "Remove from favourites" : "Add to favourites") + " (F)"
+            }
+            HButton {
+                text: root.clip.note ? "Edit note" : "Note"
+                onClicked: root.noteRequested()
+                ToolTip.visible: hovered
+                ToolTip.text: "A short note search can find (N)"
             }
             HButton {
                 text: "Trim"

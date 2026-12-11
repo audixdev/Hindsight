@@ -205,3 +205,45 @@ def test_game_folders(lib, clips_dir):
     explicit = lib.add(make_clip(clips_dir, "b.mp4"), game="Roblox")
     assert explicit.game == "Roblox"
     assert lib.games() == ["Deadlock", "Roblox"]
+
+
+def test_favourite_and_note(lib, clips_dir):
+    clip = lib.add(make_clip(clips_dir, "a.mp4"))
+    assert clip.favourite is False and clip.note == ""
+    assert lib.set_favourite(clip.id, True).favourite is True
+    assert lib.set_note(clip.id, "  clutch\n 1v3  ").note == "clutch 1v3"
+    renamed = lib.rename(clip.id, "Ace")
+    assert renamed.favourite is True and renamed.note == "clutch 1v3"  # survive a rename
+    assert lib.set_note(clip.id, "").note == ""
+    assert lib.set_favourite(clip.id, False).favourite is False
+
+
+def test_note_too_long(lib, clips_dir):
+    clip = lib.add(make_clip(clips_dir, "a.mp4"))
+    with pytest.raises(LibraryError, match="at most 200"):
+        lib.set_note(clip.id, "x" * 201)
+    assert lib.get(clip.id).note == ""
+
+
+def test_marks_on_a_missing_clip(lib):
+    with pytest.raises(LibraryError, match="no longer in the library"):
+        lib.set_favourite(999, True)
+    with pytest.raises(LibraryError, match="no longer in the library"):
+        lib.set_note(999, "x")
+
+
+def test_version_1_database_is_upgraded(tmp_path, clips_dir):
+    """A 0.2 library keeps its clips and gains favourite and note."""
+    db = tmp_path / "db"
+    conn = sqlite3.connect(db)
+    conn.executescript(SCHEMA[0])
+    conn.execute("INSERT INTO clips (path, title, created_at, game) VALUES (?, 'a', 1, 'Deadlock')",
+                 (str(clips_dir / "a.mp4"),))
+    conn.execute("PRAGMA user_version = 1")
+    conn.commit()
+    conn.close()
+    library = Library(db, clips_dir)
+    [clip] = library.clips()
+    assert (clip.title, clip.game, clip.favourite, clip.note) == ("a", "Deadlock", False, "")
+    assert library._db.execute("PRAGMA user_version").fetchone()[0] == len(SCHEMA)
+    library.close()

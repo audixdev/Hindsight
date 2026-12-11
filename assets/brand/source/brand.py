@@ -245,6 +245,11 @@ def ui(name, body):
                   f'stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{body}</svg>')
 
 
+# Five-point star, outer radius 9.2, inner 4.1, centred a little low so it sits optically centred.
+STAR_D = ("M12 3.4L14.41 9.28L20.75 9.76L15.9 13.87L17.41 20.04L12 16.7"
+          "L6.59 20.04L8.1 13.87L3.25 9.76L9.59 9.28z")
+
+
 def ui_set():
     return [
         ui("clip-save", '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 8.5v6M9.5 12l2.5 2.5 2.5-2.5"/>'),
@@ -266,6 +271,9 @@ def ui_set():
         ui("timeline", '<path d="M3 17h18M3 13.5v7M21 13.5v7"/><path d="M12 8v12"/><path d="M9.5 4h5L12 7.5z" fill="currentColor"/>'),
         ui("monitor", '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8.5 21h7M12 17v4"/>'),
         ui("gamepad", '<path d="M7.5 7h9a5 5 0 0 1 4.8 6.3l-.9 3.4a2.4 2.4 0 0 1-4 1.1L14.5 16h-5l-1.9 1.8a2.4 2.4 0 0 1-4-1.1l-.9-3.4A5 5 0 0 1 7.5 7z"/><path d="M8 10v4M6 12h4M15.5 11h.01M17.5 13h.01"/>'),
+        ui("star", '<path d="' + STAR_D + '"/>'),
+        ui("star-filled", '<path d="' + STAR_D + '" fill="currentColor"/>'),
+        ui("search", '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.3 15.3l5.2 5.2"/>'),
         ui("hindsight", '<path d="' + eye_d(12, 12, 20, 11.5) + '"/><path d="' + circle_d(12, 12, 4) + rewind_d(12, 12, 4) + '" fill="currentColor" stroke="none" fill-rule="evenodd"/>'),
     ]
 

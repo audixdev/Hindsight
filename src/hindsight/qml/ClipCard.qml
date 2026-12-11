@@ -14,15 +14,24 @@ FocusScope {
     required property string size
     required property string resolution
     required property string game
+    required property bool favourite
+    required property string note
 
     signal open()
     signal menuRequested(real x, real y)
+    signal favouriteToggled()
 
     activeFocusOnTab: true
     Keys.onReturnPressed: card.open()
     Keys.onEnterPressed: card.open()
     Keys.onSpacePressed: card.open()
     Keys.onMenuPressed: card.menuRequested(body.width / 2, body.height / 2)
+    Keys.onPressed: (event) => {
+        if (event.key === Qt.Key_F && event.modifiers === Qt.NoModifier) {
+            card.favouriteToggled()
+            event.accepted = true
+        }
+    }
 
     Rectangle {
         id: body
@@ -113,6 +122,31 @@ FocusScope {
                 }
             }
 
+            // Favourite star: always shown when starred, on hover otherwise.
+            // Taps on it are routed by the card's TapHandler (see below).
+            Rectangle {
+                id: star
+                visible: card.favourite || hover.hovered
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 8
+                width: 28
+                height: 28
+                radius: 6
+                color: starHover.hovered ? Qt.rgba(0.102, 0.11, 0.137, 0.95) : Qt.rgba(0.043, 0.047, 0.059, 0.8)
+                ColorImage {
+                    anchors.centerIn: parent
+                    source: theme.brandDir + "/svg/ui/" + (card.favourite ? "star-filled" : "star") + ".svg"
+                    sourceSize.width: 16
+                    sourceSize.height: 16
+                    color: card.favourite ? theme.accent : theme.ink
+                }
+                HoverHandler { id: starHover }
+                ToolTip.visible: starHover.hovered
+                ToolTip.delay: 500
+                ToolTip.text: card.favourite ? "Remove from favourites (F)" : "Add to favourites (F)"
+            }
+
             Rectangle {
                 visible: card.duration !== ""
                 anchors.right: parent.right
@@ -151,6 +185,7 @@ FocusScope {
         }
 
         Label {
+            id: metaLabel
             anchors.top: titleLabel.bottom
             anchors.topMargin: 2
             anchors.left: titleLabel.left
@@ -161,6 +196,18 @@ FocusScope {
             font.pixelSize: 12
             font.weight: Font.Medium
         }
+
+        Label {
+            id: noteLabel
+            anchors.top: metaLabel.bottom
+            anchors.topMargin: 2
+            anchors.left: titleLabel.left
+            anchors.right: titleLabel.right
+            text: card.note
+            elide: Text.ElideRight
+            color: theme.inkFaint
+            font.pixelSize: 12
+        }
     }
 
     HoverHandler {
@@ -169,7 +216,12 @@ FocusScope {
     }
     TapHandler {
         acceptedButtons: Qt.LeftButton
-        onTapped: { card.forceActiveFocus(); card.open() }
+        onTapped: (eventPoint) => {
+            card.forceActiveFocus()
+            const p = star.mapFromItem(card, eventPoint.position)
+            if (star.visible && star.contains(p)) card.favouriteToggled()
+            else card.open()
+        }
     }
     TapHandler {
         acceptedButtons: Qt.RightButton

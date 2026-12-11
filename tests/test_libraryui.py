@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import datetime as dt
 import json
+from pathlib import Path
 
 import pytest
 
-from hindsight.library import Library
+from hindsight.library import Clip, Library
 from hindsight.libraryui import (
     ClipModel,
     LibraryController,
@@ -14,6 +15,8 @@ from hindsight.libraryui import (
     format_size,
     format_when,
     load_theme,
+    matches,
+    select_clips,
     theme_from_tokens,
 )
 from hindsight.media import MediaInfo, MediaWorker
@@ -189,3 +192,74 @@ def test_game_filter(controller):
     (clips / "Deadlock" / "a.mp4").unlink()  # last clip of that game gone
     controller.refresh()
     assert controller.gameFilter == "" and controller.model.rowCount() == 1
+
+
+def make(id, title, created_at, *, size=None, duration=None, game=None, favourite=False, note=""):
+    return Clip(id, Path(f"/c/{title}.mp4"), title, created_at, duration=duration, size=size,
+                game=game, favourite=favourite, note=note)
+
+
+def test_matches_name_game_and_note_in_any_case():
+    clip = make(1, "Hindsight_2026-12-01", 0, game="Counter-Strike 2", note="Clutch 1v3 on Mirage")
+    assert matches(clip, "")
+    assert matches(clip, "counter")
+    assert matches(clip, "MIRAGE clutch")  # every word, any order
+    assert matches(clip, "2026-12")
+    assert not matches(clip, "mirage ace")
+
+
+def test_select_clips_filters_and_sorts():
+    a = make(1, "a", 100, size=500, duration=30, game="Deadlock", favourite=True)
+    b = make(2, "b", 300, size=900, duration=10, note="deadlock ace")
+    c = make(3, "c", 200, size=None, duration=None)
+    d = make(4, "d", 300, size=100, duration=60, favourite=True)  # same time as b
+    clips = [a, b, c, d]
+    ids = lambda **kw: [x.id for x in select_clips(clips, **kw)]  # noqa: E731
+    assert ids() == [4, 2, 3, 1]  # newest first; ties: higher id first
+    assert ids(sort="oldest") == [1, 3, 2, 4]
+    assert ids(sort="largest") == [2, 1, 4, 3]  # unknown size last
+    assert ids(sort="longest") == [4, 1, 2, 3]  # unknown length last
+    assert ids(favourites=True) == [4, 1]
+    assert ids(query="deadlock") == [2, 1]  # b's note, a's game
+    assert ids(game="Deadlock") == [1]
+    assert ids(query="deadlock", favourites=True, sort="oldest") == [1]
+
+
+def test_controller_favourites_notes_search_and_sort(controller):
+    clips = controller.library.clips_dir
+    (clips / "small.mp4").write_bytes(b"x" * 10)
+    (clips / "big.mp4").write_bytes(b"x" * 1000)
+    controller.refresh()
+    by_title = {roles(controller.model, r)["title"]: roles(controller.model, r) for r in range(2)}
+    small, big = by_title["small"]["clipId"], by_title["big"]["clipId"]
+    assert by_title["small"]["favourite"] is False and by_title["small"]["note"] == ""
+    assert [s["value"] for s in controller.sorts] == ["newest", "oldest", "largest", "longest"]
+
+    assert controller.setFavourite(small, True) == ""
+    assert controller.setNote(small, "first win") == ""
+    assert controller.setNote(big, "x" * 300) == "The note can be at most 200 characters."
+    row = roles(controller.model, controller.model.row_of(small))
+    assert row["favourite"] is True and row["note"] == "first win"
+    assert controller.clip(small)["favourite"] is True
+
+    controller.setSort("largest")
+    assert [roles(controller.model, r)["title"] for r in range(2)] == ["big", "small"]
+    controller.setSort("nonsense")
+    assert controller.sort == "largest"
+
+    controller.setQuery("WIN")
+    assert controller.filtered and controller.model.rowCount() == 1
+    controller.setQuery("")
+    controller.setFavouritesOnly(True)
+    assert controller.model.rowCount() == 1 and controller.totalCount == 2
+    # Unstarring keeps the clip in view until the filters change.
+    assert controller.setFavourite(small, False) == ""
+    assert controller.model.rowCount() == 1
+    controller.refresh()
+    assert controller.model.rowCount() == 0
+
+    controller.setQuery("first")
+    controller.clearFilters()
+    assert (controller.query, controller.favouritesOnly, controller.filtered) == ("", False, False)
+    assert controller.model.rowCount() == 2
+    assert controller.setFavourite(9999, True) == "That clip is no longer in the library."

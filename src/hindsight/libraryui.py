@@ -105,6 +105,42 @@ def theme_from_tokens(tokens: dict, theme: str = "dark") -> dict:
     return colors
 
 
+# ---- search and sort (pure) ----
+
+# (id, label); the first is the default.
+SORTS = [
+    ("newest", "Newest first"),
+    ("oldest", "Oldest first"),
+    ("largest", "Largest first"),
+    ("longest", "Longest first"),
+]
+SORT_IDS = {sort_id for sort_id, _ in SORTS}
+
+
+def matches(clip: Clip, query: str) -> bool:
+    """Every word of the query is in the clip's name, game or note (any case)."""
+    haystack = " ".join((clip.title, clip.game or "", clip.note)).casefold()
+    return all(word in haystack for word in query.casefold().split())
+
+
+def select_clips(
+    clips: list[Clip], *, query: str = "", game: str = "", favourites: bool = False, sort: str = "newest"
+) -> list[Clip]:
+    """The clips the grid shows, in order. Clips whose size or length isn't
+    known yet go last; ties are newest first."""
+    shown = [
+        c
+        for c in clips
+        if (not game or c.game == game) and (not favourites or c.favourite) and matches(c, query)
+    ]
+    shown.sort(key=lambda c: (c.created_at, c.id), reverse=sort != "oldest")
+    if sort == "largest":
+        shown.sort(key=lambda c: -(c.size or 0) if c.size is not None else 1)
+    elif sort == "longest":
+        shown.sort(key=lambda c: -(c.duration or 0) if c.duration is not None else 1)
+    return shown
+
+
 # ---- model ----
 
 
@@ -121,6 +157,8 @@ class ClipModel(QAbstractListModel):
         "when",
         "resolution",
         "game",
+        "favourite",
+        "note",
     ]
 
     countChanged = Signal()
@@ -166,6 +204,10 @@ class ClipModel(QAbstractListModel):
                 return format_resolution(clip.width, clip.height)
             case "game":
                 return clip.game or ""
+            case "favourite":
+                return clip.favourite
+            case "note":
+                return clip.note
         return None
 
     @Property(int, notify=countChanged)
@@ -198,6 +240,7 @@ class LibraryController(QObject):
 
     statusChanged = Signal()
     gamesChanged = Signal()
+    filterChanged = Signal()
     folderChanged = Signal()
     clipRemoved = Signal(int)
     exportChanged = Signal()
@@ -217,6 +260,9 @@ class LibraryController(QObject):
         worker.infoReady.connect(self._on_info)
         worker.thumbnailReady.connect(self._on_thumbnail)
         self._game_filter = ""
+        self._query = ""
+        self._sort = SORTS[0][0]
+        self._favourites_only = False
         self._total = 0
         self._export_clip_id = -1
         self.exporter = Exporter(self)
@@ -279,16 +325,68 @@ class LibraryController(QObject):
         self._game_filter = game
         self._show()
 
+    # ---- search, favourites and sort ----
+
+    @Property(str, notify=filterChanged)
+    def query(self) -> str:
+        return self._query
+
+    @Slot(str)
+    def setQuery(self, query: str) -> None:  # noqa: N802
+        if query != self._query:
+            self._query = query
+            self._show()
+
+    @Property(bool, notify=filterChanged)
+    def favouritesOnly(self) -> bool:  # noqa: N802
+        return self._favourites_only
+
+    @Slot(bool)
+    def setFavouritesOnly(self, on: bool) -> None:  # noqa: N802
+        self._favourites_only = on
+        self._show()
+
+    @Property(str, notify=filterChanged)
+    def sort(self) -> str:
+        return self._sort
+
+    @Property("QVariantList", constant=True)
+    def sorts(self) -> list:
+        return [{"value": sort_id, "label": label} for sort_id, label in SORTS]
+
+    @Slot(str)
+    def setSort(self, sort: str) -> None:  # noqa: N802
+        if sort in SORT_IDS:
+            self._sort = sort
+            self._show()
+
+    @Property(bool, notify=filterChanged)
+    def filtered(self) -> bool:
+        """Whether the grid shows fewer than all clips."""
+        return bool(self._game_filter or self._query.strip() or self._favourites_only)
+
+    @Slot()
+    def clearFilters(self) -> None:  # noqa: N802
+        self._game_filter, self._query, self._favourites_only = "", "", False
+        self._show()
+
     def _show(self) -> None:
-        """Refill the grid from the library, applying the game filter."""
+        """Refill the grid from the library, applying the filters and the sort."""
         clips = self.library.clips()
         self._total = len(clips)
         if self._game_filter and self._game_filter not in self.library.games():
             self._game_filter = ""  # its last clip is gone
-        if self._game_filter:
-            clips = [c for c in clips if c.game == self._game_filter]
-        self.model.set_clips(clips)
+        self.model.set_clips(
+            select_clips(
+                clips,
+                query=self._query,
+                game=self._game_filter,
+                favourites=self._favourites_only,
+                sort=self._sort,
+            )
+        )
         self.gamesChanged.emit()
+        self.filterChanged.emit()
 
     def refresh(self) -> None:
         self.library.sync()
@@ -333,6 +431,26 @@ class LibraryController(QObject):
     def rename(self, clip_id: int, title: str) -> str:
         try:
             clip = self.library.rename(clip_id, title)
+        except LibraryError as e:
+            return str(e)
+        self.model.update_clip(clip)
+        return ""
+
+    @Slot(int, bool, result=str)
+    def setFavourite(self, clip_id: int, favourite: bool) -> str:  # noqa: N802
+        """Star or unstar. The clip stays in view until the filters change,
+        so an accidental unstar in Favourites can be undone."""
+        try:
+            clip = self.library.set_favourite(clip_id, favourite)
+        except LibraryError as e:
+            return str(e)
+        self.model.update_clip(clip)
+        return ""
+
+    @Slot(int, str, result=str)
+    def setNote(self, clip_id: int, note: str) -> str:  # noqa: N802
+        try:
+            clip = self.library.set_note(clip_id, note)
         except LibraryError as e:
             return str(e)
         self.model.update_clip(clip)

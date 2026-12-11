@@ -34,7 +34,7 @@ You only know a moment was worth saving after it happens. Tools like [Medal](htt
 - **Pause when you want.** Stop recording from the tray for a private moment or to save battery, without quitting.
 - **Only while gaming.** Optionally run the buffer only while a game is running. Alt-tabbed parts of a clip show "Game not in focus" instead of your screen.
 - **Sorted by game.** Clips land in a folder named after the game you were playing: Steam (native and Proton), Lutris, Heroic, Bottles, Wine and other full-screen games.
-- **Clip library.** Browse, play, rename and delete clips, and filter by game.
+- **Clip library.** Browse, play, rename and delete clips. Star your best ones, add a short note, and search by name, game or note. Sort by date, size or length.
 - **Frame-accurate trims.** Cut a clip down to the good part without touching the original.
 - **Share-ready copies.** One click for a Discord-sized copy (under 10 MB), 720p or 1080p. Drag it straight into Discord or a browser, Flatpak apps included.
 - **Fits into your desktop.** Tray icon, desktop notifications, Plasma global shortcuts, and a `hindsight save` command you can bind to anything.
@@ -101,6 +101,8 @@ hindsight save     # save the current buffer as a clip
 
 The library shows every clip in your clips folder, newest first, with a thumbnail, length, size and resolution. Files you add or delete yourself show up the next time you open it. Each clip shows its game, and you can filter the library to one game.
 
+Star a clip to add it to your favourites (the star on its card, <kbd>F</kbd>, or right-click), and give it a short note (right-click → *Add note…*). The search box (<kbd>Ctrl</kbd>+<kbd>F</kbd>) finds clips by name, game and note; *Favourites* shows only starred clips. Sort by newest, oldest, largest or longest. Stars and notes are kept in Hindsight's library, not in the file, so they stay when you rename a clip in Hindsight but not when you move or rename the file yourself.
+
 Click a clip to play it:
 
 | Key | Action |
@@ -108,6 +110,8 @@ Click a clip to play it:
 | <kbd>Space</kbd> | Play / pause |
 | <kbd>←</kbd> <kbd>→</kbd> | Skip 5 seconds |
 | <kbd>M</kbd> | Mute |
+| <kbd>F</kbd> | Add to / remove from favourites |
+| <kbd>N</kbd> | Add or edit the note |
 | <kbd>T</kbd> | Trim |
 | <kbd>Esc</kbd> | Back to the library |
 
@@ -247,8 +251,11 @@ When run from source, Plasma lists the shortcut under `io.github.audixdev.Hindsi
 - [x] **Milestone 8: games.** Per-game folders and auto-detected game names
 - [x] **Milestone 9: pause.** Pause the replay buffer from the tray
 - [x] **Milestone 10: only while gaming.** Buffer only while a game runs, and hide the tabbed-out parts of clips
+- [x] **Milestone 11: favourites and search.** Star clips, add a short note, search by name, game or note, and sort by date, size or length
+- [ ] **Milestone 12: screenshots.** A screenshot hotkey; screenshots land in the same folders and library as clips
+- [ ] **Milestone 13: auto-cleanup.** Trash clips older than N days or over a size limit, never favourites
 
-**0.1.0 was the first release**, with milestones 1 to 8. **0.2.0** adds 9 and 10.
+**0.1.0 was the first release**, with milestones 1 to 8. **0.2.0** adds 9 and 10. **0.3.0** will add 11 to 13.
 
 ## Contributing
 
